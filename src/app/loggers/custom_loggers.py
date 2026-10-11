@@ -69,7 +69,7 @@ class EvalLogger(logging.LoggerAdapter):
         return msg, kwargs
 
     def metric(self, label: str, score: float) -> None:
-        self.info("%s: %.4f", label, score, extra={"score": score}, stacklevel=2)
+        self.info(f"{label}: {score:.4f}", extra={"score": score}, stacklevel=2)
 
     def flush_json(
         self,
