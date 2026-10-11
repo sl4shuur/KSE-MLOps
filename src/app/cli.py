@@ -30,7 +30,7 @@ CONTEXT_SETTINGS = {
 
 @click.command(
     context_settings=CONTEXT_SETTINGS,
-    help="[bold]Run the application.[/]",
+    help="[bold]Initialize the Crypto Signal Classification application.[/]",
     epilog="[dim]Tip: use [bold cyan]-h[/] as a shortcut for [bold cyan]--help[/].[/]",
 )
 def main() -> int:

@@ -1,108 +1,35 @@
-# Repository Name
+# Crypto Signal Classification
 
-Repository description goes here.
+An educational MLOps project for classifying cryptocurrency market conditions into `LONG`, `SHORT`, or `NONE` signals for Bitcoin (BTC), Ethereum (ETH), and Solana (SOL).
 
-## Prerequisites for Local Setup
+The goal is to demonstrate a reproducible ML lifecycle: data ingestion, feature engineering, training, experiment tracking, model registry, deployment, monitoring, drift detection, and automated workflows. Trading profitability is not the primary objective.
 
-- **Python 3.13** installed on your system. You can download it from the [official Python website](https://www.python.org/downloads/). See `.python-version` file for the exact version.
-- **Git** installed on your system. You can download it from the [official Git website](https://git-scm.com/downloads).
-- **uv CLI** installed and on your `PATH` (see [Astral uv docs](https://docs.astral.sh/uv/)).
+## Current status
 
-### How to install uv?
+Lab requirements are available in [docs/labs](docs/labs).
 
-For all systems should work the following command:
+## Local setup
+
+Requires Python 3.13, Git, and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-pip install uv
+git clone https://github.com/sl4shuur/KSE-MLOps.git
+cd KSE-MLOps
+uv sync --locked
+cp .env.example .env
 ```
 
-See the [Astral uv docs](https://docs.astral.sh/uv/) for more installation options.
+Run application initialization or view CLI help:
 
-## How setup the project?
+```bash
+uv run crypto-signals
+uv run crypto-signals --help
+```
 
-1. Clone the repository:
+## Development checks
 
-   ```bash
-   git clone <repository-url>
-   cd <repository-directory>
-   ```
-
-2. Sync the dependencies:
-
-   ```bash
-   uv sync
-   ```
-
-3. Copy the `.env.example` file to `.env` and update the environment variables as needed:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-4. Run the application through its Rich-Click command:
-
-   ```bash
-   uv run python-template
-   ```
-
-   View all command-line options with either help flag:
-
-   ```bash
-   uv run python-template --help
-   uv run python-template -h
-   ```
-
-   You can also activate the virtual environment and invoke the module directly:
-
-   ```bash
-   # (Windows)
-   .venv\Scripts\Activate
-
-   # (macOS/Linux)
-   source .venv/bin/activate
-
-   python -m app.cli
-   ```
-
-5. To run a Jupyter notebook, ensure you have selected the correct Python kernel in your Jupyter environment. You can do this by opening the notebook and selecting the kernel that corresponds to your virtual environment.
-
-6. Run linting and tests:
-
-   ```bash
-   uv run ruff check .
-   uv run ruff format .
-   uv run --group test python -m pytest -v
-   ```
-
-## Pulling updates to existing project
-
-1. Add this repository as a remote if you haven't already:
-
-   ```bash
-   git remote add template https://github.com/sl4shuur/python-template
-   ```
-
-2. Fetch the latest changes from the template repository:
-
-   ```bash
-   git fetch template main
-   ```
-
-3. Merge the changes into your local main branch:
-
-   ```bash
-   git merge template/main --allow-unrelated-histories
-   ```
-
-4. Resolve any merge conflicts if they arise, then commit the changes.
-5. Push the updated main branch to your remote repository:
-
-   ```bash
-   git push origin main
-   ```
-
-6. Remove the template remote if you no longer need it:
-
-   ```bash
-   git remote remove template
-   ```
+```bash
+uv run --group test ruff check .
+uv run --group test ruff format --check .
+uv run --group test python -m pytest -q
+```

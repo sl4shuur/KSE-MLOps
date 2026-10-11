@@ -29,13 +29,13 @@ class LoggingConfig(BaseModel):
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
-        env_prefix="APP_",
+        env_prefix="CSS_",
         env_nested_delimiter="__",
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    app_name: str = "app"
+    app_name: str = "crypto-signal-classification"
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
 
