@@ -1,12 +1,19 @@
 # Crypto Signal Classification
 
-An educational MLOps project for classifying cryptocurrency market conditions into `LONG`, `SHORT`, or `NONE` signals for Bitcoin (BTC), Ethereum (ETH), and Solana (SOL).
-
-The goal is to demonstrate a reproducible ML lifecycle: data ingestion, feature engineering, training, experiment tracking, model registry, deployment, monitoring, drift detection, and automated workflows. Trading profitability is not the primary objective.
+This project will give `LONG`, `SHORT`, or `NONE` signals for BTC, ETH, and SOL futures. It will use real market data from Bybit. Orders will use a demo account, with no real money. The goal is to show a repeatable MLOps process, not to promise profit. Later stages will add news, RAG, and an LLM agent.
 
 ## Current status
 
-Lab requirements are available in [docs/labs](docs/labs).
+See the [design](docs/design.md), [glossary](GLOSSARY.md), and [stage requirements](docs/labs).
+
+## Stage 1 maturity scorecard
+
+| Property | Evidence a reviewer checks | Added in | Status |
+| --- | --- | --- | --- |
+| Repository reproducible from a clean clone | CI is green; `make setup` and `make lint` succeed on a fresh clone | Stage 1 | Not ready: Makefile, pre-commit, and CI still need to be added |
+| Design document exists and is current | `docs/design.md` follows the template; every section is filled or marked as an assumption | Stage 1 | In review |
+
+Before submission, check a clean clone and default-branch CI, confirm topic approval, and apply the required submission tag.
 
 ## Local setup
 
