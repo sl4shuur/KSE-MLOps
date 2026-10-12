@@ -25,7 +25,8 @@ def _attach_file_handler(
     handler = logging.FileHandler(log_path, encoding="utf-8")
     handler.setLevel(config.logging.level)
     handler.setFormatter(
-        formatter or logging.Formatter(
+        formatter
+        or logging.Formatter(
             "%(asctime)s [%(levelname)s] %(message)s",
             datefmt=config.logging.date_format,
         )
