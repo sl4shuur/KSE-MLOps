@@ -35,7 +35,7 @@ Measure trades with demo records or an existing backtest tool. Include fees, fun
 
 | Caller and input | Action | Output |
 | --- | --- | --- |
-| Owner: `.env` settings | Start one worker per exchange-coin pair | Worker logs; start with one worker |
+| Owner: `config.yaml` and credentials | Start one worker per exchange-coin pair | Worker logs; start with one worker |
 | Worker: closed candles | Build features and run its strategy once per new candle | Typed LONG/SHORT/NONE signal |
 | Runner: signal and risk settings | Check exchange state and send a valid demo entry | Order ID and response |
 | Airflow: UTC time interval | Run `extract -> validate -> transform -> load -> quality_check` | Versioned data and feature table |
@@ -62,7 +62,7 @@ Strategies use market entries; adapters may support other types. Open positions/
 | Availability | At least 99% successful internal predictions in a 2-hour demo, excluding failure tests |
 | Failure | No order on invalid/unready inference; unknown order result stops that worker |
 | Repeatability | Save code/data/feature/label versions; repeat batches add 0 duplicate rows |
-| Changes | Supported coins, strategies, aliases, providers, risk, and RAG settings come from `.env` |
+| Changes | Public settings come from `config.yaml`; credentials come from `.env` or environment variables |
 | No labels yet | Check drift hourly; quality waits for the full 24-hour label window |
 | Alerts | Deliver within 2 minutes after detection while the browser subscription is active |
 | Resources | Training under 30 minutes on CPU; Minikube 4 CPUs/8 GiB; other containers up to 8 GiB; files up to 20 GiB |
@@ -127,7 +127,7 @@ Compare always NONE, a simple rule, and one [LogisticRegression](https://scikit-
 
 Use one shared feature function and ready-made indicator tools. Use the same 100-bar context and initialization in training and serving. Exclude rows without enough history. Fit scaling on train data only. Save preprocessing with the model, feature order, timeframe, and version. A wrong feature version makes the service unready. No separate feature-store service is needed.
 
-For Stage 3, compare LLM-only and RAG strategies. Start with CPU embeddings, 384 dimensions, 512-token chunks, 64-token overlap, and top-k 3 in pgvector. Short RSS items can stay whole. Settings are in `.env`; prompts are versioned files. Groq is the first provider assumption; ChatGPT-plan OAuth is an alternative. Use OpenInference/Phoenix for calls, retrieval, and tool traces.
+For Stage 3, compare LLM-only and RAG strategies. Start with CPU embeddings, 384 dimensions, 512-token chunks, 64-token overlap, and top-k 3 in pgvector. Short RSS items can stay whole. Public settings are in `config.yaml`, credentials in `.env`, and prompts in versioned files. Groq is the first provider assumption; ChatGPT-plan OAuth is an alternative. Use OpenInference/Phoenix for calls, retrieval, and tool traces.
 
 For Stage 5, allow `retrieve(query)` and deployed `predict(features)`. A news signal does not need ML agreement or an ML call every time. Limit each decision to 6 LLM requests, 6 tool calls, and 60 seconds. On weak evidence or budget limits, return NONE with a reason. The agent cannot send orders, change risk, or promote models. Treat news as data, not instructions.
 
@@ -288,7 +288,7 @@ flowchart TB
 
 Use course version pins and image digests. For MinIO, Appendix 3 gives `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`. Verify its image/API in Stage 2. One PostgreSQL container has separate databases/users. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
 
-Bootstrap passes adapters to consumers. `Notifier.send(Notification)` sends typed data through `NtfyNotifier`. Load `.env` in `config.py`: `CSS_`, `__` nesting, typed fields, `SecretStr`. Commit safe `.env.example` only. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
+Bootstrap passes adapters to consumers. `Notifier.send(Notification)` sends typed data through `NtfyNotifier`. `config.py` loads public `config.yaml` and secret `.env` settings into typed fields; credentials use `SecretStr`. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
 
 ## 6.3 Performance
 

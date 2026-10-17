@@ -208,3 +208,6 @@ marimo/_lsp/
 __marimo__/
 
 docs/adr
+
+# Generated raw market data
+data/raw/**/*.parquet
