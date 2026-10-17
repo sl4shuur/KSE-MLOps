@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from app.config import Config, get_config
+from cryptosignal.config import Config, get_config
 
 from .logging_formatters import EvalFileFormatter
 
@@ -35,7 +35,7 @@ def _attach_file_handler(
 
 
 class CustomLogger(logging.LoggerAdapter):
-    def __init__(self, name: str = "app") -> None:
+    def __init__(self, name: str = "cryptosignal") -> None:
         underlying = logging.getLogger(name)
         super().__init__(underlying, extra={})
         _attach_file_handler(underlying, name)

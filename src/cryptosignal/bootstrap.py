@@ -2,9 +2,9 @@
 
 from functools import lru_cache
 
-from app.config import Config, get_config
-from app.core.errors import ConfigurationError
-from app.loggers import apply_logging_config
+from cryptosignal.config import Config, get_config
+from cryptosignal.core.errors import ConfigurationError
+from cryptosignal.loggers import apply_logging_config
 
 
 @lru_cache

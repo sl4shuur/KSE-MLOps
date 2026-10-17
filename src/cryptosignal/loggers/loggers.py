@@ -3,7 +3,7 @@ from collections.abc import Callable
 from logging.config import dictConfig
 from typing import Any
 
-from app.config import LoggingConfig
+from cryptosignal.config import LoggingConfig
 
 from .logging_formatters import ColoredFormatter, ContextualColorFormatter
 

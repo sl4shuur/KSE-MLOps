@@ -2,14 +2,14 @@ import logging
 
 from colorama import Style
 
-from app.config import Config, LoggingConfig
-from app.loggers.custom_loggers import EvalLogger
-from app.loggers.logging_formatters import ColoredFormatter, EvalFileFormatter
+from cryptosignal.config import Config, LoggingConfig
+from cryptosignal.loggers.custom_loggers import EvalLogger
+from cryptosignal.loggers.logging_formatters import ColoredFormatter, EvalFileFormatter
 
 
 def _record() -> logging.LogRecord:
     record = logging.LogRecord(
-        name="app.services.pipeline",
+        name="cryptosignal.services.pipeline",
         level=logging.INFO,
         pathname="pipeline.py",
         lineno=89,
