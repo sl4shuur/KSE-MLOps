@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from cryptosignal.config import Config, get_config
+from cryptosignal.config import LoggingConfig
 
 from .logging_formatters import EvalFileFormatter
 
@@ -13,9 +13,10 @@ def _attach_file_handler(
     logger: logging.Logger,
     name: str,
     formatter: logging.Formatter | None = None,
+    *,
+    config: LoggingConfig,
 ) -> None:
-    config = get_config()
-    log_path = config.logging.directory / f"{name}.log"
+    log_path = config.directory / f"{name}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if any(
         isinstance(h, logging.FileHandler) and h.baseFilename == str(log_path.resolve())
@@ -23,37 +24,43 @@ def _attach_file_handler(
     ):
         return
     handler = logging.FileHandler(log_path, encoding="utf-8")
-    handler.setLevel(config.logging.level)
+    handler.setLevel(config.level)
     handler.setFormatter(
         formatter
         or logging.Formatter(
             "%(asctime)s [%(levelname)s] %(message)s",
-            datefmt=config.logging.date_format,
+            datefmt=config.date_format,
         )
     )
     logger.addHandler(handler)
 
 
 class CustomLogger(logging.LoggerAdapter):
-    def __init__(self, name: str = "cryptosignal") -> None:
+    def __init__(self, name: str = "cryptosignal", *, config: LoggingConfig) -> None:
         underlying = logging.getLogger(name)
         super().__init__(underlying, extra={})
-        _attach_file_handler(underlying, name)
+        _attach_file_handler(underlying, name, config=config)
+        self._success_level = config.success_level
 
     def success(self, message: str, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("stacklevel", 2)
-        self.logger.log(get_config().logging.success_level, message, *args, **kwargs)
+        self.logger.log(self._success_level, message, *args, **kwargs)
 
 
 class EvalLogger(logging.LoggerAdapter):
-    def __init__(self, config: Config, name: str = "eval") -> None:
+    def __init__(self, config: LoggingConfig, name: str = "eval") -> None:
         logger_name = name if name == "eval" or name.startswith("eval.") else f"eval.{name}"
         underlying = logging.getLogger(logger_name)
         super().__init__(underlying, {})
-        _attach_file_handler(underlying, logger_name, EvalFileFormatter(config.logging.date_format))
+        _attach_file_handler(
+            underlying,
+            logger_name,
+            EvalFileFormatter(config.date_format),
+            config=config,
+        )
 
-        self._json_path = config.logging.directory / "evaluation.json"
-        self._run_id = datetime.now().strftime(config.logging.date_format)
+        self._json_path = config.directory / "evaluation.json"
+        self._run_id = datetime.now().strftime(config.date_format)
 
     def process(
         self,
