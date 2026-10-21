@@ -1,9 +1,9 @@
 """Application settings and runtime preparation helpers."""
 
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from pprint import pprint
-from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import (
@@ -16,10 +16,15 @@ from pydantic_settings import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
+class LoggingFormatter(StrEnum):
+    COLORED = "ColoredFormatter"
+    CONTEXTUAL = "ContextualColorFormatter"
+
+
 class LoggingConfig(BaseModel):
     directory: Path = Field(default=Path("logs"), validate_default=True)
     level: str = "INFO"
-    formatter: Literal["ColoredFormatter", "ContextualColorFormatter"] = "ColoredFormatter"
+    formatter: LoggingFormatter = LoggingFormatter.COLORED
     date_format: str = "%d-%m-%Y %H:%M:%S"
     full_color: bool = True
     include_function: bool = True

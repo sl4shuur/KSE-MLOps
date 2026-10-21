@@ -1,8 +1,6 @@
-"""Command-line interface for the application."""
+"""Shared Rich-Click settings for command-line entry points."""
 
 import rich_click as click
-
-from cryptosignal.main import run
 
 # Configure Rich-Click
 click.rich_click.TEXT_MARKUP = "rich"
@@ -26,17 +24,3 @@ CONTEXT_SETTINGS = {
         "style_errors_panel_border": "red",
     },
 }
-
-
-@click.command(
-    context_settings=CONTEXT_SETTINGS,
-    help="[bold]Initialize the Crypto Signal Classification application.[/]",
-    epilog="[dim]Tip: use [bold cyan]-h[/] as a shortcut for [bold cyan]--help[/].[/]",
-)
-def main() -> int:
-    """Run the application from the command line."""
-    return run()
-
-
-if __name__ == "__main__":
-    main()

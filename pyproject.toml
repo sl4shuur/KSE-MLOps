@@ -6,12 +6,14 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "colorama>=0.4.6",
-    "pydantic-settings>=2.13.1",
+    "pybit>=5.0",
+    "pyarrow>=20.0",
+    "pydantic-settings[yaml]>=2.13.1",
     "rich-click>=1.9.7",
 ]
 
 [project.scripts]
-crypto-signals = "cryptosignal.cli:main"
+crypto-ingest = "cryptosignal.ingest:main"
 
 [build-system]
 requires = ["hatchling"]
