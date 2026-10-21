@@ -1,10 +1,13 @@
 """Domain models for market candles and ingestion."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+CANDLE_MINUTES = 5
+CANDLE_INTERVAL = timedelta(minutes=CANDLE_MINUTES)
 
 
 class Symbol(StrEnum):
@@ -28,8 +31,10 @@ class CandleBatch(BaseModel):
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("Batch bounds must include a UTC offset")
             value = value.astimezone(UTC)
-            if value.second or value.microsecond:
-                raise ValueError("Batch bounds must be aligned to a minute")
+            if value.timestamp() % CANDLE_INTERVAL.total_seconds():
+                raise ValueError(
+                    f"Batch bounds must be aligned to a {CANDLE_MINUTES}-minute candle"
+                )
         self.start = self.start.astimezone(UTC)
         self.end = self.end.astimezone(UTC)
         if self.start >= self.end:

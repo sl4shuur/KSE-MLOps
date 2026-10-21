@@ -1,12 +1,10 @@
 """Command-line interface for historical candle ingestion."""
 
-from datetime import datetime
-
 import rich_click as click
 from pybit.exceptions import FailedRequestError, InvalidRequestError
 from requests.exceptions import RequestException
 
-from cryptosignal.cli_common import CONTEXT_SETTINGS
+from cryptosignal.cli_common import CONTEXT_SETTINGS, parse_datetime
 from cryptosignal.config import get_config
 from cryptosignal.core.models import CandleBatch, Symbol
 from cryptosignal.data import ingest
@@ -18,14 +16,12 @@ from cryptosignal.data import ingest
     epilog="[dim]Tip: use [bold cyan]-h[/] as a shortcut for [bold cyan]--help[/].[/]",
 )
 @click.option("--symbol", type=click.Choice(Symbol), required=True)
-@click.option("--start", required=True, help="Inclusive ISO timestamp with UTC offset.")
-@click.option("--end", required=True, help="Exclusive ISO timestamp with UTC offset.")
+@click.option("--start", required=True, help="Inclusive datetime")
+@click.option("--end", required=True, help="Exclusive datetime")
 def main(symbol: Symbol, start: str, end: str) -> None:
-    """Save a complete interval of one-minute Bybit futures candles."""
+    """Save a complete interval of Bybit futures candles."""
     try:
-        batch = CandleBatch(
-            symbol=symbol, start=datetime.fromisoformat(start), end=datetime.fromisoformat(end)
-        )
+        batch = CandleBatch(symbol=symbol, start=parse_datetime(start), end=parse_datetime(end))
         result = ingest(batch, get_config().data.directory)
     except (
         ValueError,

@@ -1,5 +1,7 @@
 """Shared Rich-Click settings for command-line entry points."""
 
+from datetime import UTC, datetime
+
 import rich_click as click
 
 # Configure Rich-Click
@@ -24,3 +26,18 @@ CONTEXT_SETTINGS = {
         "style_errors_panel_border": "red",
     },
 }
+
+
+def parse_datetime(value: str) -> datetime:
+    """Parse an ISO or dotted date/time and return a timezone-aware UTC value."""
+    raw = value.strip()
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        for fmt in ("%d.%m.%Y", "%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S"):
+            try:
+                return datetime.strptime(raw, fmt).replace(tzinfo=UTC)
+            except ValueError:
+                continue
+        raise ValueError(f"Unrecognised date/time value: {value!r}") from None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)

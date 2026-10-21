@@ -74,7 +74,7 @@ Classify each possible entry as LONG, SHORT, or NONE. Use logistic regression fo
 
 ### Historical labels
 
-Assume 15-minute decision candles. Use the next one-minute candle's open as entry price `e`. Look forward for 24 hours. Research SL is 1%, TP is 2%, and the allowed move against the trade is 0.5%.
+Assume 15-minute decision candles. Use the next 5-minute candle's open as entry price `e`. Look forward for 24 hours. Research SL is 1%, TP is 2%, and the allowed move against the trade is 0.5%.
 
 > [!NOTE]
 > The 1% SL is the trade's research stop level. The stricter 0.5% rule selects smoother entries for training. A trade can reach TP without hitting SL and still receive NONE if it fails this extra filter.
@@ -83,7 +83,7 @@ Assume 15-minute decision candles. Use the next one-minute candle's open as entr
 2. SHORT: price reaches `e * 0.98`, and the highest price up to that first TP candle stays at or below `e * 1.005`.
 3. NONE: neither rule passes in a complete window.
 
-Check the whole TP candle. We cannot know which price came first inside one minute. Reject the label if that candle also crosses the 0.5% limit. This may reject some good trades, but avoids guessing. Both directions cannot pass these rules.
+Check the whole TP candle. We cannot know which price came first inside one 5-minute candle. Reject the label if that candle also crosses the 0.5% limit. This may reject some good trades, but avoids guessing. Both directions cannot pass these rules.
 
 > [!IMPORTANT]
 > Missing bars or an unfinished 24-hour window mean an unknown label. Exclude these rows; do not mark them NONE. Future prices are only for labels, never features.
@@ -98,8 +98,8 @@ Use [Bybit OHLCV](https://bybit-exchange.github.io/docs/v5/market/kline) for BTC
 
 | Data check | Plan |
 | --- | --- |
-| Time axis | Real one-minute timestamps; fixed hourly intervals, not the current wall clock |
-| History | `[2024-11-01, 2026-11-01)` UTC; two years, up to 3,153,600 rows across three coins |
+| Time axis | Real 5-minute timestamps; fixed hourly intervals, not the current wall clock. 5-minute candles need 5x fewer Bybit requests than 1-minute ones and still build 15-minute decisions |
+| History | `[2024-11-01, 2026-11-01)` UTC; two years, up to 630,720 rows across three coins |
 | Missing history | Retry the interval or use a verified official archive. If gaps remain, agree a smaller complete period and report the change |
 | Label delay | Wait 24 hours, then the hourly batch; labels normally arrive within 25 hours |
 | Text corpus | [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/); store text, URL, publication/collection time, hash, and version |
@@ -286,7 +286,7 @@ flowchart TB
 | Alerts | ntfy through `Notifier` | ntfy on EKS; SNS alternative |
 | LLM | External Groq or ChatGPT plan | Same provider; Bedrock alternative |
 
-Use course version pins and image digests. For MinIO, Appendix 3 gives `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`. Verify its image/API in Stage 2. One PostgreSQL container has separate databases/users. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
+The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores. Container startup and a remote data round trip still need verification. PostgreSQL currently has one MLflow database/user; feature tables arrive later. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
 
 Bootstrap passes adapters to consumers. `Notifier.send(Notification)` sends typed data through `NtfyNotifier`. `config.py` loads public `config.yaml` and secret `.env` settings into typed fields; credentials use `SecretStr`. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
 
