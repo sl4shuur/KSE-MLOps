@@ -1,0 +1,96 @@
+# Compose reference: https://docs.docker.com/reference/compose-file/workload-spec/
+services:
+  # Image and env vars: https://hub.docker.com/_/postgres
+  postgres:
+    image: postgres:16.11
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_DB: mlflow
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Quick start: https://github.com/pgsty/silo
+  # Healthcheck: https://silo.pgsty.com/operations/monitoring/healthcheck-probe/
+  minio:
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # https://docs.aws.amazon.com/cli/latest/reference/s3api/head-bucket.html
+  # https://docs.aws.amazon.com/cli/latest/reference/s3api/create-bucket.html
+  buckets:
+    image: amazon/aws-cli:2.31.21
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://minio:9000
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for bucket in dvc mlflow; do
+          aws s3api head-bucket --bucket "$$bucket" 2>/dev/null || aws s3api create-bucket --bucket "$$bucket"
+        done
+
+  # Server flags: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
+  # MLFLOW_S3_ENDPOINT_URL: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
+  mlflow:
+    # https://docs.docker.com/reference/compose-file/build/#dockerfile_inline
+    build:
+      dockerfile_inline: |
+        FROM ghcr.io/mlflow/mlflow:v3.16.1
+        RUN pip install --no-cache-dir psycopg2-binary==2.9.11 boto3==1.42.23
+        ENTRYPOINT []
+    depends_on:
+      postgres:
+        condition: service_healthy
+      buckets:
+        condition: service_completed_successfully
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
+      AWS_DEFAULT_REGION: us-east-1
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --backend-store-uri
+      - postgresql://mlflow@postgres/mlflow
+      - --serve-artifacts
+      - --artifacts-destination
+      - s3://mlflow
+      - --allowed-hosts
+      - localhost:*,127.0.0.1:*,mlflow:*
+    ports:
+      - "127.0.0.1:5000:5000"
+
+volumes:
+  postgres-data:
+  minio-data:

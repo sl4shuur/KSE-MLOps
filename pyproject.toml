@@ -10,6 +10,7 @@ dependencies = [
     "pyarrow>=20.0",
     "pydantic-settings[yaml]>=2.13.1",
     "rich-click>=1.9.7",
+    "rich>=14.3.3",
 ]
 
 [project.scripts]
@@ -23,6 +24,7 @@ build-backend = "hatchling.build"
 packages = ["src/cryptosignal"]
 
 [dependency-groups]
+data = ["dvc==3.67.1", "dvc-s3==3.3.0"]
 test = [
     "pre-commit>=4.7.0",
     "ruff>=0.8.0",
