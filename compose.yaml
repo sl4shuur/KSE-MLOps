@@ -91,6 +91,54 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
 
+  # Creates the Airflow and warehouse databases once on the shared server.
+  # psql -l, -A, -t: https://www.postgresql.org/docs/16/app-psql.html
+  # createdb -h, -U: https://www.postgresql.org/docs/16/app-createdb.html
+  databases:
+    image: postgres:16.11
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for database in airflow warehouse; do
+          psql -h postgres -U mlflow -A -t -l | grep -q "^$$database|" || createdb -h postgres -U mlflow "$$database"
+        done
+
+  # Quick start and `airflow standalone`: https://airflow.apache.org/docs/apache-airflow/3.3.1/start.html
+  # Settings: https://airflow.apache.org/docs/apache-airflow/3.3.1/configurations-ref.html
+  airflow:
+    build:
+      context: .
+      # Extend with pip and pin apache-airflow: https://airflow.apache.org/docs/docker-stack/build-extending.html#rules-to-follow-when-extending-the-image
+      dockerfile_inline: |
+        FROM apache/airflow:3.3.1-python3.13
+        COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /uvx /bin/
+        COPY pyproject.toml uv.lock /opt/cryptosignal/
+        RUN uv export --project /opt/cryptosignal --frozen --no-dev --no-emit-project --no-hashes -o /tmp/requirements.txt \
+          && pip install --no-cache-dir "apache-airflow==3.3.1" -r /tmp/requirements.txt
+        COPY config.yaml /opt/cryptosignal/
+        COPY src /opt/cryptosignal/src
+        COPY dags /opt/cryptosignal/dags
+        ENV PYTHONPATH=/opt/cryptosignal/src
+    command: ["airflow", "standalone"]
+    depends_on:
+      databases:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://mlflow@postgres/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/cryptosignal/dags
+      # Local course setup: no login, everyone is admin.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      CSS_WAREHOUSE__URL: postgresql://mlflow@postgres/warehouse
+      # The copied project is read-only for the airflow user; AIRFLOW_HOME is writable.
+      CSS_DATA__STAGING_DIRECTORY: /opt/airflow/staging
+    ports:
+      - "127.0.0.1:8080:8080"
+
 volumes:
   postgres-data:
   minio-data:

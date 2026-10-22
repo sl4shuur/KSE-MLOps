@@ -4,7 +4,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, ClassVar
+from typing import Annotated, Any
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import (
@@ -24,21 +24,21 @@ ProjectPath = Annotated[Path, AfterValidator(lambda p: p if p.is_absolute() else
 
 
 class ConfigModel(BaseModel):
-    """Configuration sections share one console presentation."""
-
     # A renamed or moved setting must fail loudly instead of being ignored.
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid")
 
-    def show(self) -> None:
-        table = Table(title=type(self).__name__, header_style="bold cyan", border_style="dim")
-        table.add_column("Setting", style="cyan", no_wrap=True)
-        table.add_column("Value", overflow="fold")
-        values = self.model_dump()
-        for index, (name, value) in enumerate(values.items()):
-            _add_config_rows(table, name, value)
-            if isinstance(value, dict) and index < len(values) - 1:
-                table.add_section()
-        Console().print(table)
+
+def show(settings: BaseModel) -> None:
+    """Print settings as one table with a section per nested model."""
+    table = Table(title=type(settings).__name__, header_style="bold cyan", border_style="dim")
+    table.add_column("Setting", style="cyan", no_wrap=True)
+    table.add_column("Value", overflow="fold")
+    values = settings.model_dump()
+    for index, (name, value) in enumerate(values.items()):
+        _add_config_rows(table, name, value)
+        if isinstance(value, dict) and index < len(values) - 1:
+            table.add_section()
+    Console().print(table)
 
 
 def _add_config_rows(table: Table, name: str, value: object) -> None:
@@ -59,6 +59,13 @@ class LoggingConfig(ConfigModel):
 
 class DataConfig(ConfigModel):
     directory: ProjectPath = Field(default=Path("data/raw"), validate_default=True)
+    # Intermediate files the pipeline tasks hand to each other, one folder per batch.
+    staging_directory: ProjectPath = Field(default=Path("data/staging"), validate_default=True)
+
+
+class WarehouseConfig(ConfigModel):
+    # Airflow overrides the host with CSS_WAREHOUSE__URL inside Compose.
+    url: str
 
 
 class StrategyName(StrEnum):
@@ -106,9 +113,9 @@ class SplitConfig(ConfigModel):
         return self
 
 
-class Config(BaseSettings, ConfigModel):
+class Config(BaseSettings):
     # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
-    model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
+    model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
         env_prefix="CSS_",
@@ -120,6 +127,7 @@ class Config(BaseSettings, ConfigModel):
 
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     data: DataConfig = Field(default_factory=DataConfig)
+    warehouse: WarehouseConfig
     strategies: dict[StrategyName, StrategyConfig]
     labels: LabelConfig
     split: SplitConfig
@@ -142,11 +150,18 @@ class Config(BaseSettings, ConfigModel):
         )
 
 
+def load_config(**overrides: Any) -> Config:
+    """Build settings from all sources; explicit `overrides` take precedence."""
+    # Required sections come from config.yaml through the settings sources, which type checkers
+    # cannot see, so they report the constructor call as missing arguments.
+    return Config(**overrides)  # pyright: ignore[reportCallIssue]
+
+
 @lru_cache
 def get_config() -> Config:
-    return Config()
+    return load_config()
 
 
 if __name__ == "__main__":
     print(f"{PROJECT_ROOT=}")
-    get_config().show()
+    show(get_config())

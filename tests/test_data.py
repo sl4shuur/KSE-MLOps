@@ -14,7 +14,7 @@ from cryptosignal.core.models import (
     Exchange,
     Symbol,
 )
-from cryptosignal.data import (
+from cryptosignal.ingest.bybit import (
     PAGE_LIMIT,
     BybitCategory,
     _KlineResponse,

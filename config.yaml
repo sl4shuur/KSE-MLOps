@@ -5,6 +5,10 @@ logging:
 
 data:
   directory: data/raw
+  staging_directory: data/staging
+
+warehouse:
+  url: postgresql://mlflow@127.0.0.1:5432/warehouse
 
 # Each strategy reads its own candle size and history length (ISO 8601 durations).
 strategies:

@@ -1,24 +1,27 @@
 """Loguru setup: one colored line per record with a clickable `path:line` location."""
 
+# Loguru types exist only in its stubs: https://loguru.readthedocs.io/en/stable/api/type_hints.html
+from __future__ import annotations
+
 import inspect
 import logging
 import sys
 from pathlib import Path
-from typing import Any
 
+import loguru
 from loguru import logger
 
 from cryptosignal.config import PROJECT_ROOT, LoggingConfig
 
 
-def _location(record: dict[str, Any]) -> str:
+def _location(record: loguru.Record) -> str:
     path = Path(record["file"].path)
     return str(path.relative_to(PROJECT_ROOT) if path.is_relative_to(PROJECT_ROOT) else path)
 
 
 def setup_logging(config: LoggingConfig) -> None:
     # Format callable and time tokens: https://loguru.readthedocs.io/en/stable/api/logger.html#loguru._logger.Logger.add
-    def line_format(record: dict[str, Any]) -> str:
+    def line_format(record: loguru.Record) -> str:
         return (
             f"<green>{{time:{config.date_format}}}</green>  <level>{{level: <8}}</level>  "
             f"<cyan>{_location(record)}:{{line}}</cyan>  <level>{{message}}</level>\n{{exception}}"

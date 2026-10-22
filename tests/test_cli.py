@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from cryptosignal import ingest as cli
 from cryptosignal.cli_common import parse_datetime
-from cryptosignal.config import Config, DataConfig
+from cryptosignal.config import DataConfig, load_config
 from cryptosignal.core.models import CandleBatch, IngestResult, Symbol
+from cryptosignal.ingest import cli
 
 ARGUMENTS = (
     "--symbol",
@@ -30,7 +30,7 @@ ARGUMENTS = (
 def test_direct_ingestion_passes_typed_interval(
     tmp_path: Path, monkeypatch, start: str, end: str
 ) -> None:
-    config = Config(data=DataConfig(directory=tmp_path))
+    config = load_config(data=DataConfig(directory=tmp_path))
     monkeypatch.setattr(cli, "get_config", lambda: config)
 
     def ingest(batch: CandleBatch, directory: Path) -> IngestResult:
@@ -40,8 +40,8 @@ def test_direct_ingestion_passes_typed_interval(
         assert directory == tmp_path
         return IngestResult(path=directory / "candles.parquet", row_count=60)
 
-    monkeypatch.setattr(cli, "ingest", ingest)
-    result = CliRunner().invoke(cli.main, ("--symbol", "BTCUSDT", "--start", start, "--end", end))
+    monkeypatch.setattr(cli.bybit, "ingest", ingest)
+    result = CliRunner().invoke(cli.ingest, ("--symbol", "BTCUSDT", "--start", start, "--end", end))
     assert result.exit_code == 0
     assert f"Saved 60 candles to {tmp_path / 'candles.parquet'}" in result.output
 
@@ -60,8 +60,8 @@ def test_help_and_invalid_arguments_never_download(arguments, expected_exit, mon
     def no_download(*args, **kwargs):
         pytest.fail("CLI must not download data")
 
-    monkeypatch.setattr(cli, "ingest", no_download)
-    result = CliRunner().invoke(cli.main, arguments)
+    monkeypatch.setattr(cli.bybit, "ingest", no_download)
+    result = CliRunner().invoke(cli.ingest, arguments)
     assert result.exit_code == expected_exit
     assert result.output
     if expected_exit == 0:
@@ -73,8 +73,8 @@ def test_ingestion_error_is_readable(monkeypatch) -> None:
     def ingest(batch: CandleBatch, directory: Path) -> IngestResult:
         raise OSError("Disk write failed")
 
-    monkeypatch.setattr(cli, "ingest", ingest)
-    result = CliRunner().invoke(cli.main, ARGUMENTS)
+    monkeypatch.setattr(cli.bybit, "ingest", ingest)
+    result = CliRunner().invoke(cli.ingest, ARGUMENTS)
     assert result.exit_code == 1
     assert "Disk write failed" in result.output
     assert "Traceback" not in result.output

@@ -7,13 +7,9 @@ from pydantic import ValidationError
 
 from cryptosignal.config import LabelConfig, SplitConfig, StrategyConfig
 from cryptosignal.core.models import CANDLE_INTERVAL, Signal
-from cryptosignal.dataset import (
-    MIN_LOOKBACK_BARS,
-    assign_splits,
-    build_features,
-    build_labels,
-    resample_candles,
-)
+from cryptosignal.dataset.features import MIN_LOOKBACK_BARS, build_features, resample_candles
+from cryptosignal.dataset.labels import build_labels
+from cryptosignal.dataset.split import assign_splits
 
 START = datetime(2025, 1, 1, tzinfo=UTC)
 LABELS = LabelConfig(take_profit_pct=2.0, stop_loss_pct=1.0, max_adverse_pct=0.5)
@@ -66,7 +62,7 @@ def test_features_match_a_single_inference_window() -> None:
     history = walk(3 * (MIN_LOOKBACK_BARS + 30))
     batch = build_features(history, STRATEGY)
     window_start = batch["decision_time"].iloc[-1] - STRATEGY.lookback
-    last_window = history[history["timestamp"] >= window_start]
+    last_window = history.loc[history["timestamp"] >= window_start]
     inference = build_features(last_window, STRATEGY)
     assert len(inference) == 1
     pd.testing.assert_frame_equal(batch.tail(1).reset_index(drop=True), inference)

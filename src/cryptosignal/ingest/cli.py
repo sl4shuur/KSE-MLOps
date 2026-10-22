@@ -7,7 +7,7 @@ from requests.exceptions import RequestException
 from cryptosignal.cli_common import CONTEXT_SETTINGS, parse_datetime
 from cryptosignal.config import get_config
 from cryptosignal.core.models import CandleBatch, Symbol
-from cryptosignal.data import ingest
+from cryptosignal.ingest import bybit
 from cryptosignal.log import setup_logging
 
 
@@ -19,12 +19,12 @@ from cryptosignal.log import setup_logging
 @click.option("--symbol", type=click.Choice(Symbol), required=True)
 @click.option("--start", required=True, help="Inclusive datetime")
 @click.option("--end", required=True, help="Exclusive datetime")
-def main(symbol: Symbol, start: str, end: str) -> None:
+def ingest(symbol: Symbol, start: str, end: str) -> None:
     """Save a complete interval of Bybit futures candles."""
     setup_logging(get_config().logging)
     try:
         batch = CandleBatch(symbol=symbol, start=parse_datetime(start), end=parse_datetime(end))
-        result = ingest(batch, get_config().data.directory)
+        result = bybit.ingest(batch, get_config().data.directory)
     except (
         ValueError,
         FailedRequestError,
@@ -37,4 +37,4 @@ def main(symbol: Symbol, start: str, end: str) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    ingest()

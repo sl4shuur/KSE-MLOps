@@ -211,3 +211,4 @@ docs/adr
 
 # Generated raw market data
 data/raw/**/*.parquet
+data/staging/

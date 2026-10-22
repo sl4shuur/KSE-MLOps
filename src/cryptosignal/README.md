@@ -1,9 +1,9 @@
-# Source code Folder
+# Source code structure
 
-This folder contains the source code for the project. It is organized into subfolders based on functionality, such as:
+Shared files stay at the top: `config.py` (typed settings), `log.py` (Loguru setup), `cli_common.py` (Rich-Click settings and date parsing), and `core/models.py` (domain types).
 
-- `interfaces/`: Contains interface definitions for various components of the project.
-- `adapters/`: Contains adapter classes (realizations of the interfaces) that implement the functionality defined in the interfaces.
-- and other relevant subfolders as needed.
-
-Each subfolder may contain multiple files, each responsible for a specific aspect of the functionality. The code is structured to promote modularity and maintainability, allowing for easy updates and enhancements in the future.
+| Module | Contents | Entry point |
+| --- | --- | --- |
+| `ingest/` | `bybit.py` downloads and checks Bybit candles; `cli.py` saves an interval to Parquet | `crypto-ingest` -> `cryptosignal.ingest.cli:ingest` |
+| `dataset/` | `features.py`, `labels.py`, and `split.py`, shared by ETL, training, and inference | — |
+| `etl/` | `steps.py` with the daily Airflow ETL steps and `warehouse.py` with the PostgreSQL tables | `dags/market_data.py` |

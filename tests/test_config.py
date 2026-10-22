@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from cryptosignal.config import PROJECT_ROOT, Config, DataConfig, LoggingConfig
+from cryptosignal.config import PROJECT_ROOT, Config, DataConfig, LoggingConfig, load_config
 
 # Required sections are taken from the real file, so the tests follow config.yaml.
 REAL_CONFIG = (PROJECT_ROOT / "config.yaml").read_text(encoding="utf-8")
-REQUIRED_SECTIONS = REAL_CONFIG[REAL_CONFIG.index("strategies:") :]
+REQUIRED_SECTIONS = REAL_CONFIG[REAL_CONFIG.index("warehouse:") :]
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def test_yaml_settings_load_from_another_directory(
     yaml_file: Path, tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    config = Config()
+    config = load_config()
     assert config.logging.level == "WARNING"
     assert config.logging.directory == PROJECT_ROOT / "custom-logs"
     assert config.data.directory == PROJECT_ROOT / "custom-data"
@@ -39,19 +39,19 @@ def test_yaml_settings_load_from_another_directory(
 
 def test_source_priority_and_nested_overrides(yaml_file: Path, monkeypatch) -> None:
     yaml_file.with_name(".env").write_text("CSS_LOGGING__LEVEL=ERROR\n", encoding="utf-8")
-    assert Config().logging.level == "ERROR"
+    assert load_config().logging.level == "ERROR"
 
     monkeypatch.setenv("CSS_LOGGING__LEVEL", "DEBUG")
-    config = Config()
+    config = load_config()
     assert config.logging.level == "DEBUG"
     assert config.logging.directory == PROJECT_ROOT / "custom-logs"
-    assert Config(logging=LoggingConfig(level="CRITICAL")).logging.level == "CRITICAL"
+    assert load_config(logging=LoggingConfig(level="CRITICAL")).logging.level == "CRITICAL"
 
 
 def test_unknown_yaml_setting_is_rejected(yaml_file: Path) -> None:
     yaml_file.write_text(f"logging:\n  colour: true\n{REQUIRED_SECTIONS}", encoding="utf-8")
     with pytest.raises(ValidationError, match="colour"):
-        Config()
+        load_config()
 
 
 def test_absolute_path_is_kept() -> None:
@@ -61,4 +61,4 @@ def test_absolute_path_is_kept() -> None:
 def test_missing_yaml_fails_on_required_sections(yaml_file: Path) -> None:
     yaml_file.unlink()
     with pytest.raises(ValidationError, match="strategies"):
-        Config()
+        load_config()
