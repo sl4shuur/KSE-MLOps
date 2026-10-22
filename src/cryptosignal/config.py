@@ -1,62 +1,71 @@
-"""Application settings and runtime preparation helpers."""
+"""Central typed settings: class defaults < config.yaml < .env < environment < constructor."""
 
-from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from pprint import pprint
+from typing import Annotated, ClassVar
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
     YamlConfigSettingsSource,
 )
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ProjectPath = Annotated[Path, AfterValidator(lambda p: p if p.is_absolute() else PROJECT_ROOT / p)]
 
 
-class LoggingFormatter(StrEnum):
-    COLORED = "ColoredFormatter"
-    CONTEXTUAL = "ContextualColorFormatter"
+class ConfigModel(BaseModel):
+    """Configuration sections share one console presentation."""
+
+    # A renamed or moved setting must fail loudly instead of being ignored.
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    def show(self) -> None:
+        table = Table(title=type(self).__name__, header_style="bold cyan", border_style="dim")
+        table.add_column("Setting", style="cyan", no_wrap=True)
+        table.add_column("Value")
+        for name, value in self.model_dump().items():
+            _add_config_rows(table, name, value)
+        Console().print(table)
 
 
-class LoggingConfig(BaseModel):
-    directory: Path = Field(default=Path("logs"), validate_default=True)
+def _add_config_rows(table: Table, name: str, value: object) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            _add_config_rows(table, f"{name}.{key}", nested)
+    else:
+        # Text keeps paths and strings from being read as Rich markup.
+        table.add_row(name, Text(str(value)))
+
+
+class LoggingConfig(ConfigModel):
+    directory: ProjectPath = Field(default=Path("logs"), validate_default=True)
     level: str = "INFO"
-    formatter: LoggingFormatter = LoggingFormatter.COLORED
-    date_format: str = "%d-%m-%Y %H:%M:%S"
-    full_color: bool = True
-    include_function: bool = True
-    success_level: int = Field(default=69, ge=1)
-
-    @field_validator("directory")
-    @classmethod
-    def _under_project_root(cls, directory: Path) -> Path:
-        return PROJECT_ROOT / directory
+    # Loguru time tokens: https://loguru.readthedocs.io/en/stable/api/logger.html
+    date_format: str = "DD-MM-YYYY HH:mm:ss"
 
 
-class DataConfig(BaseModel):
-    directory: Path = Field(default=Path("data/raw"), validate_default=True)
-
-    @field_validator("directory")
-    @classmethod
-    def _under_project_root(cls, directory: Path) -> Path:
-        return PROJECT_ROOT / directory
+class DataConfig(ConfigModel):
+    directory: ProjectPath = Field(default=Path("data/raw"), validate_default=True)
 
 
-class Config(BaseSettings):
-    model_config = SettingsConfigDict(
+class Config(BaseSettings, ConfigModel):
+    # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
+    model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
         env_prefix="CSS_",
         env_nested_delimiter="__",
-        env_file_encoding="utf-8",
         yaml_file=PROJECT_ROOT / "config.yaml",
         yaml_file_encoding="utf-8",
         extra="ignore",
     )
 
-    app_name: str = "crypto-signal-classification"
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     data: DataConfig = Field(default_factory=DataConfig)
 
@@ -85,4 +94,4 @@ def get_config() -> Config:
 
 if __name__ == "__main__":
     print(f"{PROJECT_ROOT=}")
-    pprint(get_config())
+    get_config().show()

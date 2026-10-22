@@ -1,13 +1,7 @@
-app_name: crypto-signal-classification
-
 logging:
   directory: logs
   level: INFO
-  formatter: ColoredFormatter
-  date_format: "%d-%m-%Y %H:%M:%S"
-  full_color: true
-  include_function: true
-  success_level: 69
+  date_format: "DD-MM-YYYY HH:mm:ss"
 
 data:
   directory: data/raw
