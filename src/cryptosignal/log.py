@@ -28,7 +28,7 @@ def setup_logging(config: LoggingConfig) -> None:
     logger.remove()
     logger.add(sys.stderr, level=config.level, format=line_format)
     logger.add(config.directory / "app.log", level=config.level, format=line_format)
-    
+
     # Route standard logging (for example pybit): https://loguru.readthedocs.io/en/stable/overview.html#entirely-compatible-with-standard-logging
     logging.basicConfig(handlers=[_InterceptHandler()], level=0, force=True)
 

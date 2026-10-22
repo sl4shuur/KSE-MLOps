@@ -6,6 +6,10 @@ from pydantic import ValidationError
 
 from cryptosignal.config import PROJECT_ROOT, Config, DataConfig, LoggingConfig
 
+# Required sections are taken from the real file, so the tests follow config.yaml.
+REAL_CONFIG = (PROJECT_ROOT / "config.yaml").read_text(encoding="utf-8")
+REQUIRED_SECTIONS = REAL_CONFIG[REAL_CONFIG.index("strategies:") :]
+
 
 @pytest.fixture
 def yaml_file(tmp_path: Path, monkeypatch) -> Path:
@@ -14,7 +18,8 @@ def yaml_file(tmp_path: Path, monkeypatch) -> Path:
             monkeypatch.delenv(name)
     yaml_file = tmp_path / "config.yaml"
     yaml_file.write_text(
-        "logging:\n  level: WARNING\n  directory: custom-logs\ndata:\n  directory: custom-data\n",
+        "logging:\n  level: WARNING\n  directory: custom-logs\ndata:\n  directory: custom-data\n"
+        f"{REQUIRED_SECTIONS}",
         encoding="utf-8",
     )
     monkeypatch.setitem(Config.model_config, "yaml_file", yaml_file)
@@ -44,7 +49,7 @@ def test_source_priority_and_nested_overrides(yaml_file: Path, monkeypatch) -> N
 
 
 def test_unknown_yaml_setting_is_rejected(yaml_file: Path) -> None:
-    yaml_file.write_text("logging:\n  colour: true\n", encoding="utf-8")
+    yaml_file.write_text(f"logging:\n  colour: true\n{REQUIRED_SECTIONS}", encoding="utf-8")
     with pytest.raises(ValidationError, match="colour"):
         Config()
 
@@ -53,8 +58,7 @@ def test_absolute_path_is_kept() -> None:
     assert DataConfig(directory=Path("/tmp/raw")).directory == Path("/tmp/raw")
 
 
-def test_missing_yaml_uses_class_defaults(yaml_file: Path) -> None:
+def test_missing_yaml_fails_on_required_sections(yaml_file: Path) -> None:
     yaml_file.unlink()
-    config = Config()
-    assert config.logging.level == "INFO"
-    assert config.data.directory == PROJECT_ROOT / "data/raw"
+    with pytest.raises(ValidationError, match="strategies"):
+        Config()

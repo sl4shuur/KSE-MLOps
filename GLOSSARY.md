@@ -8,7 +8,7 @@ Terms used to describe market signals and exchange demo trading in this project.
 A market assessment classified as `LONG`, `SHORT`, or `NONE` for a particular instrument and candle timeframe.
 
 **Research Label**:
-A retrospective `LONG`, `SHORT`, or `NONE` assessment of a possible entry using Take Profit and allowed adverse movement over a finite observation window. It is a training target, whereas a **Signal** is a decision produced with information available at its decision time.
+A retrospective `LONG`, `SHORT`, or `NONE` assessment of a possible entry using Take Profit and allowed adverse movement, checked on later candles until both sides resolve; `label_end_time` records when that happened. It is a training target, whereas a **Signal** is a decision produced with information available at its decision time.
 
 **Demo Account**:
 An exchange-provided account funded with virtual assets, where the exchange processes orders and maintains positions.

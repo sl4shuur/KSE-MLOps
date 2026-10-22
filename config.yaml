@@ -5,3 +5,23 @@ logging:
 
 data:
   directory: data/raw
+
+# Each strategy reads its own candle size and history length (ISO 8601 durations).
+strategies:
+  ema_rule:
+    timeframe: PT15M
+    lookback: PT24H
+  logistic_regression:
+    timeframe: PT15M
+    lookback: PT24H
+
+labels:
+  take_profit_pct: 3.0
+  stop_loss_pct: 1.0
+  max_adverse_pct: 0.5
+
+split:
+  train_start: 2024-11-01T00:00:00Z
+  validation_start: 2026-05-01T00:00:00Z
+  test_start: 2026-08-01T00:00:00Z
+  end: 2026-11-01T00:00:00Z

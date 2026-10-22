@@ -11,6 +11,7 @@ dependencies = [
     "rich-click>=1.9.7",
     "rich>=14.3.3",
     "loguru>=0.8.0",
+    "pandas>=3.1.2",
 ]
 
 [project.scripts]

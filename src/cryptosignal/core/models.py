@@ -20,6 +20,12 @@ class Exchange(StrEnum):
     BYBIT = "bybit"
 
 
+class Signal(StrEnum):
+    LONG = "LONG"
+    SHORT = "SHORT"
+    NONE = "NONE"
+
+
 class CandleBatch(BaseModel):
     symbol: Symbol
     start: datetime
