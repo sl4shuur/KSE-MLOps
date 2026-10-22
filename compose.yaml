@@ -11,6 +11,7 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/create-databases.sql:/docker-entrypoint-initdb.d/create-databases.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
       interval: 5s
@@ -36,96 +37,34 @@ services:
       timeout: 5s
       retries: 20
 
-  # https://docs.aws.amazon.com/cli/latest/reference/s3api/head-bucket.html
-  # https://docs.aws.amazon.com/cli/latest/reference/s3api/create-bucket.html
-  buckets:
-    image: amazon/aws-cli:2.31.21
+  # MLFLOW_S3_ENDPOINT_URL: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
+  # Image and start script: infra/mlflow/
+  mlflow:
+    build: infra/mlflow
     depends_on:
+      postgres:
+        condition: service_healthy
       minio:
         condition: service_healthy
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
       AWS_DEFAULT_REGION: us-east-1
-      AWS_ENDPOINT_URL: http://minio:9000
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        for bucket in dvc mlflow; do
-          aws s3api head-bucket --bucket "$$bucket" 2>/dev/null || aws s3api create-bucket --bucket "$$bucket"
-        done
-
-  # Server flags: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
-  # MLFLOW_S3_ENDPOINT_URL: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
-  mlflow:
-    # https://docs.docker.com/reference/compose-file/build/#dockerfile_inline
-    build:
-      dockerfile_inline: |
-        FROM ghcr.io/mlflow/mlflow:v3.16.1
-        RUN pip install --no-cache-dir psycopg2-binary==2.9.11 boto3==1.42.23
-        ENTRYPOINT []
-    depends_on:
-      postgres:
-        condition: service_healthy
-      buckets:
-        condition: service_completed_successfully
-    environment:
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
-      AWS_DEFAULT_REGION: us-east-1
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
-    command:
-      - mlflow
-      - server
-      - --host
-      - 0.0.0.0
-      - --port
-      - "5000"
-      - --backend-store-uri
-      - postgresql://mlflow@postgres/mlflow
-      - --serve-artifacts
-      - --artifacts-destination
-      - s3://mlflow
-      - --allowed-hosts
-      - localhost:*,127.0.0.1:*,mlflow:*
     ports:
       - "127.0.0.1:5000:5000"
 
-  # Creates the Airflow and warehouse databases once on the shared server.
-  # psql -l, -A, -t: https://www.postgresql.org/docs/16/app-psql.html
-  # createdb -h, -U: https://www.postgresql.org/docs/16/app-createdb.html
-  databases:
-    image: postgres:16.11
-    depends_on:
-      postgres:
-        condition: service_healthy
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        for database in airflow warehouse; do
-          psql -h postgres -U mlflow -A -t -l | grep -q "^$$database|" || createdb -h postgres -U mlflow "$$database"
-        done
-
   # Quick start and `airflow standalone`: https://airflow.apache.org/docs/apache-airflow/3.3.1/start.html
   # Settings: https://airflow.apache.org/docs/apache-airflow/3.3.1/configurations-ref.html
+  # Build context and dockerfile: https://docs.docker.com/reference/compose-file/build/
   airflow:
     build:
       context: .
-      # Extend with pip and pin apache-airflow: https://airflow.apache.org/docs/docker-stack/build-extending.html#rules-to-follow-when-extending-the-image
-      dockerfile_inline: |
-        FROM apache/airflow:3.3.1-python3.13
-        COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /uvx /bin/
-        COPY pyproject.toml uv.lock /opt/cryptosignal/
-        RUN uv export --project /opt/cryptosignal --frozen --no-dev --no-emit-project --no-hashes -o /tmp/requirements.txt \
-          && pip install --no-cache-dir "apache-airflow==3.3.1" -r /tmp/requirements.txt
-        COPY config.yaml /opt/cryptosignal/
-        COPY src /opt/cryptosignal/src
-        COPY dags /opt/cryptosignal/dags
-        ENV PYTHONPATH=/opt/cryptosignal/src
+      dockerfile: infra/airflow/Dockerfile
     command: ["airflow", "standalone"]
     depends_on:
-      databases:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://mlflow@postgres/airflow
       AIRFLOW__CORE__EXECUTOR: LocalExecutor

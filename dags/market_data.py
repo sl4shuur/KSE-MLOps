@@ -17,7 +17,11 @@ def _interval() -> tuple[datetime, datetime]:
     start, end = context.get("data_interval_start"), context.get("data_interval_end")
     if start is None or end is None:
         raise ValueError("The run has no data interval")
-    return start, end
+    # Airflow passes pendulum DateTimes, whose differences do not divide by plain timedeltas.
+    return (
+        datetime.fromtimestamp(start.timestamp(), UTC),
+        datetime.fromtimestamp(end.timestamp(), UTC),
+    )
 
 
 @dag(

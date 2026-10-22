@@ -1,4 +1,4 @@
-.PHONY: setup lint infra-up infra-down data-version data-push data-pull pipeline-run
+.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run
 
 export MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD := false
 
@@ -29,7 +29,7 @@ data-pull:
 # Backfill CLI: https://airflow.apache.org/docs/apache-airflow/3.3.1/core-concepts/backfill.html#example
 DAY ?= 2026-10-30
 BREAK ?= false
-pipeline-run:
+etl-run:
 	docker compose exec airflow airflow dags unpause market_data
 	docker compose exec airflow airflow backfill create --dag-id market_data \
 		--from-date $(DAY) --to-date $(DAY) --reprocess-behavior completed \
