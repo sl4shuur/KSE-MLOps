@@ -1,9 +1,14 @@
 # Source code structure
 
-Shared files stay at the top: `config.py` (typed settings), `core/custom_logger.py` (standard logging with a SUCCESS level; use `get_custom_logger(__name__)`), `cli_common.py` (Rich-Click settings, date parsing, and the Loguru setup that importing it applies), and `core/models.py` (domain types).
+Shared files stay at the top: `config.py` (typed settings), `cli_common.py` (Rich-Click settings, date parsing, and the Loguru setup that importing it applies), `core/custom_logger.py` (standard logging with a SUCCESS level), and `core/models.py` (domain types).
 
 | Module | Contents | Entry point |
 | --- | --- | --- |
-| `ingest/` | `bybit.py` downloads and checks Bybit candles; `cli.py` saves an interval to Parquet | `crypto-ingest` -> `cryptosignal.ingest.cli:ingest` |
-| `dataset/` | `features.py`, `labels.py`, and `split.py`, shared by ETL, training, and inference | — |
-| `etl/` | `steps.py` with the daily Airflow ETL steps and `warehouse.py` with the PostgreSQL tables | `dags/market_data.py` |
+| [`ingest/`](ingest/README.md) | Download and check Bybit candles; save an interval to Parquet | `crypto-ingest` |
+| [`dataset/`](dataset/README.md) | Features, labels, and splits shared by ETL, training, and serving | — |
+| [`etl/`](etl/README.md) | Daily Airflow ETL steps and the PostgreSQL warehouse tables | `dags/market_data.py` |
+| [`train/`](train/README.md) | Model comparison, MLflow tracking, registration, and reproduction | `crypto-train` |
+
+## Logging
+
+Modules log with `logger = get_custom_logger(__name__)`; use `logger.success(...)` when a stage finishes well. Command-line tools print these records through Loguru, to the terminal and `logs/app.log`, with a `path:line` that editor terminals open with Ctrl+click. Airflow keeps its own log setup.

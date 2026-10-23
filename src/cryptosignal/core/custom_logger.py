@@ -1,5 +1,5 @@
 import logging
-from typing import Any, cast
+from typing import Any
 
 # Between INFO (20) and WARNING (30): https://docs.python.org/3/library/logging.html#logging-levels
 # Loguru uses 25 too: https://loguru.readthedocs.io/en/stable/api/logger.html#loguru._logger.Logger.success
@@ -23,5 +23,5 @@ logging.setLoggerClass(CustomLogger)
 def get_custom_logger(name: str) -> CustomLogger:
     logger = logging.getLogger(name)
     if not isinstance(logger, CustomLogger):
-        raise TypeError(f"Logger {name!r} existed before cryptosignal.core.custom_logger was imported")
+        raise TypeError(f"Logger {name!r} was created before custom_logger was imported")
     return logger

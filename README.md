@@ -1,51 +1,48 @@
 # Crypto Signal Classification
 
-This project will give `LONG`, `SHORT`, or `NONE` signals for BTC, ETH, and SOL futures. It will use real market data from Bybit. Orders will use a demo account, with no real money. The goal is to show a repeatable MLOps process, not to promise profit. Later stages will add news, RAG, and an LLM agent.
+`LONG`, `SHORT`, or `NONE` signals for BTC, ETH, and SOL USDT futures from Bybit market data, with orders on a demo account only. The goal is a repeatable MLOps process, not profit.
 
-## Current status
+See the [design](docs/design.md), [glossary](GLOSSARY.md), [lab requirements](docs/labs), [source structure](src/cryptosignal/README.md), and [local services](infra/README.md).
 
-See the [design](docs/design.md), [glossary](GLOSSARY.md), and [stage requirements](docs/labs).
+## Quick start
 
-## Stage 1 maturity scorecard
-
-| Property | Evidence a reviewer checks | Added in | Status |
-| --- | --- | --- | --- |
-| Repository reproducible from a clean clone | CI is green; `make setup` and `make lint` succeed on a fresh clone | Stage 1 | Setup and lint pass in a fresh source copy; remote CI is pending |
-| Design document exists and is current | `docs/design.md` follows the template; every section is filled or marked as an assumption | Stage 1 | In review |
-
-> [!NOTE]
-> Before submission, check a clean clone and default-branch CI, confirm topic approval, and apply the required submission tag.
-
-## Local setup
-
-Requires Python 3.13, Git, Make, and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.13, Git, Make, [uv](https://docs.astral.sh/uv/), and Docker with Compose.
 
 ```bash
 git clone https://github.com/sl4shuur/KSE-MLOps.git
 cd KSE-MLOps
-make setup
 cp .env.example .env
+make setup
+make infra-up
+make data-pull
 ```
 
-Run application initialization or view CLI help:
+Set a local MinIO password in `.env` before `make infra-up`.
+
+| Task | Command | Details |
+| --- | --- | --- |
+| Download candles | `uv run crypto-ingest --help` | [ingest](src/cryptosignal/ingest/README.md) |
+| Run the daily pipeline | `make etl-run DAY=2026-10-30` | [etl](src/cryptosignal/etl/README.md) |
+| Train and register | `make train ALIAS=champion` | [train](src/cryptosignal/train/README.md) |
+| Reproduce a run | `make reproduce RUN=<run_id>` | [train](src/cryptosignal/train/README.md) |
+| Lint and test | `make lint` and `uv run --locked --group test python -m pytest -q` | Pre-commit and CI run `make lint` |
+
+## Configuration
+
+Public settings are in `config.yaml`; secrets are in the untracked `.env`. Environment variables override both with the `CSS_` prefix and `__` nesting, for example `CSS_LOGGING__LEVEL=DEBUG`. Print the resolved settings:
 
 ```bash
-uv run crypto-signals
-uv run crypto-signals --help
+uv run src/cryptosignal/config.py
 ```
 
-## Development checks
+## Maturity scorecard
 
-```bash
-make lint
-uv run --locked --group test python -m pytest -q
-```
-
-Enable checks before each commit:
-
-```bash
-uv run --locked --group test pre-commit install
-uv run --locked --group test pre-commit run --all-files
-```
-
-Pre-commit and GitHub Actions run `make lint`. GitHub Actions runs on each push and pull request.
+| Property | Evidence a reviewer checks | Added in | Status |
+| --- | --- | --- | --- |
+| Repository reproducible from a clean clone | `make setup` and `make lint` succeed on a fresh clone; CI is green | Stage 1 | Setup and lint pass in a fresh source copy; remote CI is pending |
+| Design document exists and is current | [docs/design.md](docs/design.md) follows the template | Stage 1 | Stage 2 sections in progress |
+| Data versioned | `make data-pull` retrieves `data/raw` on a clean clone ([ingest](src/cryptosignal/ingest/README.md#versioning-with-dvc)) | Stage 2 | Versioned; clean-clone pull not yet checked |
+| Pipeline idempotent | Two runs of 2026-10-30 give 864 candles and 576 feature rows each ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
+| Quality gate present | `BREAK=true` fails `quality_check` ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Screenshots pending |
+| Experiments tracked | Every MLflow run has parameters, metrics, `dvc_data_hash`, and `git_commit` ([train](src/cryptosignal/train/README.md)) | Stage 2 | Done |
+| Model registered with lineage | `signal-classifier@champion` tagged with both, reproduced by `make reproduce` ([train](src/cryptosignal/train/README.md)) | Stage 2 | Clean-tree run pending |

@@ -10,7 +10,7 @@ This project gives LONG, SHORT, or NONE signals for BTC, ETH, and SOL USDT futur
 
 The owner uses a CLI. Signals show data/model versions so results are easy to repeat.
 
-Run after each closed 15-minute candle. Wrong signals can lose demo money; NONE means no trade. Skip bad data.
+Each strategy runs after each closed candle of its own timeframe. Wrong signals can lose demo money; NONE means no trade. Skip bad data.
 
 ## 3. Success metrics
 
@@ -56,14 +56,14 @@ Strategies use market entries; adapters may support other types. Open positions/
 | --- | --- |
 | Load | At most 3 pairs; up to 3 ML predictions/minute; test replay at 1 request/second |
 | Freshness | Skip a decision if the needed closed candle is over 2 minutes late |
-| Batches | Closed UTC hourly intervals; market updates hourly; RSS every 15 minutes |
+| Batches | Closed UTC daily Airflow intervals; output rows belong only to the requested day; RSS every 15 minutes |
 | Batch time | Normal batch under 5 minutes; first two-year download under 2 hours |
 | Speed | ML p95 at most 500 ms; LLM p95 at most 60 seconds; exchange timeout 10 seconds |
 | Availability | At least 99% successful internal predictions in a 2-hour demo, excluding failure tests |
 | Failure | No order on invalid/unready inference; unknown order result stops that worker |
 | Repeatability | Save code/data/feature/label versions; repeat batches add 0 duplicate rows |
 | Changes | Public settings come from `config.yaml`; credentials come from `.env` or environment variables |
-| No labels yet | Check drift hourly; quality waits for the full 24-hour label window |
+| No labels yet | Check drift hourly; check quality only on rows whose `label_end_time` has passed |
 | Alerts | Deliver within 2 minutes after detection while the browser subscription is active |
 | Resources | Training under 30 minutes on CPU; Minikube 4 CPUs/8 GiB; other containers up to 8 GiB; files up to 20 GiB |
 | API budget | USD 10/month for attended LLM experiments, plus any existing subscription |
@@ -74,23 +74,29 @@ Classify each possible entry as LONG, SHORT, or NONE. Use logistic regression fo
 
 ### Historical labels
 
-Assume 15-minute decision candles. Use the next 5-minute candle's open as entry price `e`. Look forward for 24 hours. Research SL is 1%, TP is 2%, and the allowed move against the trade is 0.5%.
+Three durations are separate. The **timeframe** is the candle size a strategy decides on. The **lookback** is how much past history its features read. The **position lifetime** lasts until the exchange closes the position at SL or TP. The timeframe and the batch never close a position, and no fixed time after the signal does either.
+
+Each strategy sets its own timeframe and lookback in `config.yaml` as durations, for example `PT15M` and `PT24H`. A decision happens at the close of a timeframe bar and uses only bars closed by then, from `decision_time - lookback` to `decision_time`. Timeframe bars are built from the 5-minute base candles, so a timeframe must be a multiple of 5 minutes. Smaller candles need their own download; they are never invented.
+
+The entry price `e` is the open of the first 5-minute candle after the decision. Research SL is 1%, TP is 3%, and the allowed move against the trade is 0.5%. These label settings are defined once in `config.yaml`.
 
 > [!NOTE]
 > The 1% SL is the trade's research stop level. The stricter 0.5% rule selects smoother entries for training. A trade can reach TP without hitting SL and still receive NONE if it fails this extra filter.
 
+Labels check the following 5-minute candles until each side is resolved or the history ends. There is no fixed label horizon.
+
 1. LONG: price reaches `e * 1.02`, and the lowest price up to that first TP candle stays at or above `e * 0.995`.
 2. SHORT: price reaches `e * 0.98`, and the highest price up to that first TP candle stays at or below `e * 1.005`.
-3. NONE: neither rule passes in a complete window.
+3. NONE: both sides are already rejected, because each crossed its 0.5% limit before its TP.
 
 Check the whole TP candle. We cannot know which price came first inside one 5-minute candle. Reject the label if that candle also crosses the 0.5% limit. This may reject some good trades, but avoids guessing. Both directions cannot pass these rules.
 
 > [!IMPORTANT]
-> Missing bars or an unfinished 24-hour window mean an unknown label. Exclude these rows; do not mark them NONE. Future prices are only for labels, never features.
+> A missing base candle or the end of history before a side resolves means an unknown label. Exclude these rows; do not mark them NONE. Future prices are only for labels, never features.
 
-The 24-hour window is only for labels. It does not expire a live order or close a position after 24 hours. The exchange manages live exits through SL, TP, or a manual action.
+Each labeled row stores `label_end_time`: the close of the last candle needed to decide its class. On the Stage 2 BTC history with 15-minute decisions, labels resolve in a median of about 10 hours, with a maximum near 6 days.
 
-We may scan history backwards, but each row uses the same future-window rule. Remove labels that cross a split boundary. Keep research labels fixed when users change live risk settings. The 1% research SL matches 10% margin risk at 10x leverage. Final label settings are checked in Stage 2.
+The 1% research SL never changes a label: the 0.5% limit rejects an entry before the SL is reached. It is kept as the research stop level, matching 10% margin risk at 10x leverage. Keep research labels fixed when users change live risk settings.
 
 ## 5.2 Data
 
@@ -98,10 +104,10 @@ Use [Bybit OHLCV](https://bybit-exchange.github.io/docs/v5/market/kline) for BTC
 
 | Data check | Plan |
 | --- | --- |
-| Time axis | Real 5-minute timestamps; fixed hourly intervals, not the current wall clock. 5-minute candles need 5x fewer Bybit requests than 1-minute ones and still build 15-minute decisions |
+| Time axis | Real 5-minute base timestamps; fixed daily batch intervals, not the current wall clock. 5-minute candles need 5x fewer Bybit requests than 1-minute ones and build any timeframe that is a multiple of 5 minutes |
 | History | `[2024-11-01, 2026-11-01)` UTC; two years, up to 630,720 rows across three coins |
 | Missing history | Retry the interval or use a verified official archive. If gaps remain, agree a smaller complete period and report the change |
-| Label delay | Wait 24 hours, then the hourly batch; labels normally arrive within 25 hours |
+| Label delay | No fixed delay: a row gets its label once both sides resolve; the daily batch reads later history for labels and keeps unresolved rows out |
 | Text corpus | [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/); store text, URL, publication/collection time, hash, and version |
 
 Save raw data and training datasets as Parquet. Track them with DVC in MinIO-compatible storage. Load features into PostgreSQL with `feature_version`. Use coin, time, and version as keys. Repeat intervals update the same rows. Save bounds, row counts, gaps, and label settings with each dataset version. Keep the full two-year dataset
@@ -125,7 +131,7 @@ Compare always NONE, a simple rule, and one [LogisticRegression](https://scikit-
 | Relative volume | Volume / 16-bar mean - 1; reject zero mean | Closed candle volume |
 | Coin ID | Fixed coin encoding | Worker settings |
 
-Use one shared feature function and ready-made indicator tools. Use the same 100-bar context and initialization in training and serving. Exclude rows without enough history. Fit scaling on train data only. Save preprocessing with the model, feature order, timeframe, and version. A wrong feature version makes the service unready. No separate feature-store service is needed.
+Use one shared feature function in ETL, training, and serving, with the strategy settings as parameters. EMAs start at the first bar of the lookback window, so a batch row equals the same window computed alone at serving time. Exclude rows whose lookback window has a gap or too few bars. Fit scaling on train data only. Save preprocessing with the model, feature order, feature version, timeframe, lookback, and label settings, and log them in MLflow. A model never runs on another feature configuration: a mismatch makes the service unready. No separate feature-store service is needed.
 
 For Stage 3, compare LLM-only and RAG strategies. Start with CPU embeddings, 384 dimensions, 512-token chunks, 64-token overlap, and top-k 3 in pgvector. Short RSS items can stay whole. Public settings are in `config.yaml`, credentials in `.env`, and prompts in versioned files. Groq is the first provider assumption; ChatGPT-plan OAuth is an alternative. Use OpenInference/Phoenix for calls, retrieval, and tool traces.
 
@@ -141,7 +147,7 @@ Use the same UTC split for all coins:
 | Validation | `[2026-05-01, 2026-08-01)` | Choose settings and compare models |
 | Test | `[2026-08-01, 2026-11-01)` | Final test only |
 
-Remove rows whose 24-hour label window crosses a split end. Features may use earlier history, never future data. Do not randomly split or change validation/test class ratios. Class weights may use train data only.
+Keep a row in a split only if its decision time and its `label_end_time` both fall inside that split. This removes training rows whose labels use validation data, without a fixed margin. Features may use earlier history, never future data. Do not randomly split or change validation/test class ratios. Class weights may use train data only.
 
 Log scores from section 3, seed, settings, commit, package lock, DVC version, and feature/label versions in MLflow. Compare candidates on validation, then test once. Keep poor results too. The owner chooses the serving alias manually.
 
@@ -178,7 +184,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph L1["1. Data ingestion"]
-        Ingest["Airflow: Bybit hourly batches + RSS collector"]
+        Ingest["Airflow: Bybit daily batches + RSS collector"]
     end
     subgraph L2["2. Preprocessing and transformation"]
         Gate["QUALITY GATE: schema, intervals, OHLC / text, duplicates"]
@@ -286,7 +292,9 @@ flowchart TB
 | Alerts | ntfy through `Notifier` | ntfy on EKS; SNS alternative |
 | LLM | External Groq or ChatGPT plan | Same provider; Bedrock alternative |
 
-The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores. Container startup and a remote data round trip still need verification. PostgreSQL currently has one MLflow database/user; feature tables arrive later. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
+The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores.
+
+Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its metadata in an `airflow` database. A PostgreSQL init script creates the `airflow` and `warehouse` databases on the same server when the volume is new, and MLflow creates the `mlflow` and `dvc` buckets at startup, so no one-shot containers remain. The `market_data` DAG runs `extract -> validate -> transform -> load -> quality_check` once per UTC day, keyed on the run's data interval. `load` deletes and inserts the day in one transaction in the `candles` and `features` tables; `features` is keyed by coin, strategy, `feature_version`, and decision time. A remote data round trip still needs verification. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
 
 Bootstrap passes adapters to consumers. `Notifier.send(Notification)` sends typed data through `NtfyNotifier`. `config.py` loads public `config.yaml` and secret `.env` settings into typed fields; credentials use `SecretStr`. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
 
@@ -370,7 +378,7 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 
 | Risk | Response |
 | --- | --- |
-| Future data leaks into training | Future prices only in labels; time splits and 24-hour boundary removal |
+| Future data leaks into training | Future prices only in labels; time splits drop rows whose `label_end_time` crosses the split end |
 | Gaps or unknown price order inside a candle | Exclude missing windows; use the conservative TP-candle check |
 | Few trade labels or different coins | Report class counts and scores per coin; compare baselines |
 | Live risk differs from research labels | Version both settings; score actual trading separately |
