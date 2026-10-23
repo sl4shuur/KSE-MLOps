@@ -29,3 +29,12 @@ split:
   validation_start: 2026-05-01T00:00:00Z
   test_start: 2026-08-01T00:00:00Z
   end: 2026-11-01T00:00:00Z
+
+train:
+  tracking_uri: http://127.0.0.1:5000
+  experiment: signal-classification
+  model_name: signal-classifier
+  seed: 42
+  max_iter: 1000
+  rule_margin_pct: 0.1
+  reproduce_tolerance: 0.0001

@@ -35,19 +35,19 @@ def show(settings: BaseModel) -> None:
     table.add_column("Value", overflow="fold")
     values = settings.model_dump()
     for index, (name, value) in enumerate(values.items()):
-        _add_config_rows(table, name, value)
+        for setting, text in _config_rows(name, value):
+            # Text keeps paths and strings from being read as Rich markup.
+            table.add_row(setting, Text(text))
         if isinstance(value, dict) and index < len(values) - 1:
             table.add_section()
     Console().print(table)
 
 
-def _add_config_rows(table: Table, name: str, value: object) -> None:
-    if isinstance(value, dict):
-        for key, nested in value.items():
-            _add_config_rows(table, f"{name}.{key}", nested)
-    else:
-        # Text keeps paths and strings from being read as Rich markup.
-        table.add_row(name, Text(str(value)))
+def _config_rows(name: str, value: object) -> list[tuple[str, str]]:
+    """Flatten nested settings into (dotted name, value) rows."""
+    if not isinstance(value, dict):
+        return [(name, str(value))]
+    return [row for key, nested in value.items() for row in _config_rows(f"{name}.{key}", nested)]
 
 
 class LoggingConfig(ConfigModel):
@@ -113,6 +113,18 @@ class SplitConfig(ConfigModel):
         return self
 
 
+class TrainConfig(ConfigModel):
+    tracking_uri: str
+    experiment: str
+    model_name: str
+    seed: int = Field(ge=0)
+    max_iter: int = Field(ge=1)
+    # EMA rule: LONG when EMA(12) is above EMA(26) by more than this share of close, SHORT below.
+    rule_margin_pct: float = Field(gt=0)
+    # Largest validation macro-F1 difference a reproduced run may show.
+    reproduce_tolerance: float = Field(ge=0)
+
+
 class Config(BaseSettings):
     # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
     model_config = SettingsConfigDict(
@@ -131,6 +143,7 @@ class Config(BaseSettings):
     strategies: dict[StrategyName, StrategyConfig]
     labels: LabelConfig
     split: SplitConfig
+    train: TrainConfig
 
     @classmethod
     def settings_customise_sources(

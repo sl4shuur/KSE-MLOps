@@ -1,9 +1,11 @@
-.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run
+.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce
 
 export MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD := false
+# MLflow 3.16 prints an AI-assistant hint on import
+export MLFLOW_DISABLE_AGENT_HINT := 1
 
 setup:
-	uv sync --locked --group test --group data --group airflow
+	uv sync --locked --group test --group data --group airflow --group train
 
 lint:
 	uv run --locked --group test ruff check .
@@ -34,3 +36,11 @@ etl-run:
 	docker compose exec airflow airflow backfill create --dag-id market_data \
 		--from-date $(DAY) --to-date $(DAY) --reprocess-behavior completed \
 		--dag-run-conf '{"break_batch": $(BREAK)}'
+
+# Train on the DVC data version of HEAD and register the model; ALIAS=champion moves that alias to it.
+train:
+	uv run --env-file .env --locked --group data --group train crypto-train $(if $(ALIAS),--alias $(ALIAS))
+
+# Retrain a logged run from its commit and data version and compare its validation macro-F1.
+reproduce:
+	uv run --env-file .env --locked --group data --group train crypto-train --reproduce $(RUN)

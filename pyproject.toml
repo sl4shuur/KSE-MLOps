@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 crypto-ingest = "cryptosignal.ingest.cli:ingest"
+crypto-train = "cryptosignal.train.cli:train"
 
 [build-system]
 requires = ["hatchling"]
@@ -38,6 +39,10 @@ test = [
     "pre-commit>=4.7.0",
     "ruff>=0.8.0",
     "pytest>=8.0",
+]
+train = [
+    "mlflow==3.16.1",
+    "scikit-learn>=1.10.0",
 ]
 
 [tool.ruff]
