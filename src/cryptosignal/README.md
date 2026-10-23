@@ -1,6 +1,6 @@
 # Source code structure
 
-Shared files stay at the top: `config.py` (typed settings), `log.py` (Loguru setup), `cli_common.py` (Rich-Click settings and date parsing), and `core/models.py` (domain types).
+Shared files stay at the top: `config.py` (typed settings), `cli_common.py` (Rich-Click settings, date parsing, and the Loguru setup that importing it applies), and `core/models.py` (domain types).
 
 | Module | Contents | Entry point |
 | --- | --- | --- |

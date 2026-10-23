@@ -3,12 +3,12 @@
 Each step reads and writes files in one staging folder per batch, so a step can be rerun alone.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from loguru import logger
 from pybit.unified_trading import HTTP
 
 from cryptosignal.config import Config
@@ -17,6 +17,8 @@ from cryptosignal.dataset.features import FEATURE_COLUMNS, FEATURE_VERSION, buil
 from cryptosignal.dataset.labels import build_labels
 from cryptosignal.etl.warehouse import read_interval, replace_interval
 from cryptosignal.ingest.bybit import fetch_candles
+
+logger = logging.getLogger(__name__)
 
 # Later history is downloaded in these steps until every label of the batch resolves.
 LABEL_FETCH_STEP = timedelta(days=1)

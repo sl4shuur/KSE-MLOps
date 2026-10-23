@@ -1,8 +1,23 @@
-"""Shared Rich-Click settings for command-line entry points."""
+"""Shared setup for command-line entry points: Rich-Click settings, date parsing, and logging.
 
+Importing this module configures logging once, so every CLI that imports it gets the same output.
+Library code only uses standard `logging`; hosts such as Airflow keep their own log setup.
+"""
+
+# Loguru types exist only in its stubs: https://loguru.readthedocs.io/en/stable/api/type_hints.html
+from __future__ import annotations
+
+import inspect
+import logging
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
+import loguru
 import rich_click as click
+from loguru import logger
+
+from cryptosignal.config import PROJECT_ROOT, LoggingConfig, get_config
 
 # Configure Rich-Click
 click.rich_click.TEXT_MARKUP = "rich"
@@ -41,3 +56,44 @@ def parse_datetime(value: str) -> datetime:
                 continue
         raise ValueError(f"Unrecognised date/time value: {value!r}") from None
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _location(record: loguru.Record) -> str:
+    path = Path(record["file"].path)
+    return str(path.relative_to(PROJECT_ROOT) if path.is_relative_to(PROJECT_ROOT) else path)
+
+
+def _setup_logging(config: LoggingConfig) -> None:
+    """Print standard logging records as colored Loguru lines with a clickable `path:line`."""
+
+    # Format callable and time tokens: https://loguru.readthedocs.io/en/stable/api/logger.html#loguru._logger.Logger.add
+    def line_format(record: loguru.Record) -> str:
+        # Passed as a field, not pasted into the template, so `<...>` in a path is not a color tag.
+        record["extra"]["location"] = _location(record)
+        return (
+            f"<green>{{time:{config.date_format}}}</green>  <level>{{level: <8}}</level>  "
+            "<cyan>{extra[location]}:{line}</cyan>  <level>{message}</level>\n{exception}"
+        )
+
+    # Drop the default stderr handler: https://loguru.readthedocs.io/en/stable/api/logger.html#loguru._logger.Logger.remove
+    logger.remove()
+    logger.add(sys.stderr, level=config.level, format=line_format)
+    logger.add(config.directory / "app.log", level=config.level, format=line_format)
+    # Route standard logging into Loguru: https://loguru.readthedocs.io/en/stable/overview.html#entirely-compatible-with-standard-logging
+    logging.basicConfig(handlers=[_InterceptHandler()], level=0, force=True)
+
+
+class _InterceptHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            level: str | int = logger.level(record.levelname).name
+        except ValueError:
+            level = record.levelno
+        frame, depth = inspect.currentframe(), 0
+        while frame and (depth == 0 or frame.f_code.co_filename == logging.__file__):
+            frame = frame.f_back
+            depth += 1
+        logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
+
+
+_setup_logging(get_config().logging)

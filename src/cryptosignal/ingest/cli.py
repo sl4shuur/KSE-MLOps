@@ -8,7 +8,6 @@ from cryptosignal.cli_common import CONTEXT_SETTINGS, parse_datetime
 from cryptosignal.config import get_config
 from cryptosignal.core.models import CandleBatch, Symbol
 from cryptosignal.ingest import bybit
-from cryptosignal.log import setup_logging
 
 
 @click.command(
@@ -21,7 +20,6 @@ from cryptosignal.log import setup_logging
 @click.option("--end", required=True, help="Exclusive datetime")
 def ingest(symbol: Symbol, start: str, end: str) -> None:
     """Save a complete interval of Bybit futures candles."""
-    setup_logging(get_config().logging)
     try:
         batch = CandleBatch(symbol=symbol, start=parse_datetime(start), end=parse_datetime(end))
         result = bybit.ingest(batch, get_config().data.directory)
