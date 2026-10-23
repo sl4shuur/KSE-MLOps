@@ -3,7 +3,6 @@
 Each step reads and writes files in one staging folder per batch, so a step can be rerun alone.
 """
 
-import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,13 +11,14 @@ import pandas as pd
 from pybit.unified_trading import HTTP
 
 from cryptosignal.config import Config
+from cryptosignal.core.custom_logger import get_custom_logger
 from cryptosignal.core.models import CANDLE_INTERVAL, CandleBatch, Symbol
 from cryptosignal.dataset.features import FEATURE_COLUMNS, FEATURE_VERSION, build_features
 from cryptosignal.dataset.labels import build_labels
 from cryptosignal.etl.warehouse import read_interval, replace_interval
 from cryptosignal.ingest.bybit import fetch_candles
 
-logger = logging.getLogger(__name__)
+logger = get_custom_logger(__name__)
 
 # Later history is downloaded in these steps until every label of the batch resolves.
 LABEL_FETCH_STEP = timedelta(days=1)
@@ -42,6 +42,7 @@ def extract(config: Config, start: datetime, end: datetime, client: HTTP | None 
     for symbol in Symbol:
         candles = _download(symbol, history_start(config, start), end, client)
         loaded_until = end
+
         # The wall clock only limits how much later history exists; it never picks the batch.
         while loaded_until < last_closed and not _labels_resolved(config, candles, start, end):
             next_end = min(loaded_until + LABEL_FETCH_STEP, last_closed)
@@ -57,7 +58,7 @@ def validate(config: Config, start: datetime, end: datetime) -> None:
     for symbol in Symbol:
         candles = pd.read_parquet(batch_directory(config, start) / f"{symbol}_candles.parquet")
         validate_candles(candles, history_start(config, start), end)
-        logger.info(f"{symbol}: {len(candles)} candles passed validation")
+        logger.success(f"{symbol}: {len(candles)} candles passed validation")
 
 
 def validate_candles(candles: pd.DataFrame, start: datetime, end: datetime) -> None:
@@ -112,7 +113,7 @@ def load(config: Config, start: datetime, end: datetime) -> None:
         candles = candles.loc[(candles["timestamp"] >= start) & (candles["timestamp"] < end)]
         features = pd.read_parquet(directory / f"{symbol}_features.parquet")
         replace_interval(config.warehouse.url, symbol.value, start, end, candles, features)
-        logger.info(f"{symbol}: loaded {len(candles)} candles and {len(features)} feature rows")
+        logger.success(f"{symbol}: loaded {len(candles)} candles and {len(features)} feature rows")
 
 
 def quality_check(config: Config, start: datetime, end: datetime) -> None:
@@ -137,7 +138,7 @@ def quality_check(config: Config, start: datetime, end: datetime) -> None:
         failures.append(f"{missing} missing feature values")
     if failures:
         raise ValueError(f"Quality check failed: {'; '.join(failures)}")
-    logger.info(f"Quality check passed: {len(candles)} candles, {len(features)} feature rows")
+    logger.success(f"Quality check passed: {len(candles)} candles, {len(features)} feature rows")
 
 
 def _download(symbol: Symbol, start: datetime, end: datetime, client: HTTP) -> pd.DataFrame:

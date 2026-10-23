@@ -15,6 +15,7 @@ def build_labels(
     candles: pd.DataFrame, decision_times: pd.Series, labels: LabelConfig
 ) -> pd.DataFrame:
     """Label entries until each side is resolved; unresolved entries are left out, not NONE."""
+
     # Missing base candles become NaN rows: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.asfreq.html
     grid = candles.set_index("timestamp").asfreq(to_offset(CANDLE_INTERVAL))
     opening, high, low = (grid[name].to_numpy() for name in ("open", "high", "low"))

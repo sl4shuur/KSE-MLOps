@@ -5,6 +5,7 @@ import os
 import boto3
 
 BUCKETS = ("mlflow", "dvc")
+
 # Server flags: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
 SERVER = [
     "mlflow", "server",
@@ -18,6 +19,7 @@ SERVER = [
 
 # https://docs.aws.amazon.com/boto3/latest/reference/core/session.html#boto3.session.Session.client
 s3 = boto3.client("s3", endpoint_url=os.environ["MLFLOW_S3_ENDPOINT_URL"])
+
 # https://docs.aws.amazon.com/boto3/latest/reference/services/s3/client/list_buckets.html
 existing = {bucket["Name"] for bucket in s3.list_buckets()["Buckets"]}
 for name in BUCKETS:

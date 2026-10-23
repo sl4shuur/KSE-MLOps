@@ -62,6 +62,7 @@ def replace_interval(
     features: pd.DataFrame,
 ) -> None:
     """Delete then insert one symbol's interval in one transaction; a rerun adds no duplicates."""
+
     # The connection block commits on success and rolls back on error: https://www.psycopg.org/psycopg3/docs/basic/usage.html#connection-context
     with psycopg.connect(url) as connection, connection.cursor() as cursor:
         cursor.execute(SCHEMA)
@@ -74,17 +75,18 @@ def replace_interval(
             " AND decision_time >= %s AND decision_time < %s",
             (symbol, FEATURE_VERSION, start, end),
         )
-        _insert(cursor, "candles", candles.loc[:, list(CANDLE_COLUMNS)])
-        _insert(cursor, "features", features.loc[:, list(FEATURE_TABLE_COLUMNS)])
+        _insert_rows(cursor, "candles", candles.loc[:, list(CANDLE_COLUMNS)])
+        _insert_rows(cursor, "features", features.loc[:, list(FEATURE_TABLE_COLUMNS)])
 
 
-def _insert(cursor: psycopg.Cursor, table: str, frame: pd.DataFrame) -> None:
+def _insert_rows(cursor: psycopg.Cursor, table: str, frame: pd.DataFrame) -> None:
     query = sql.SQL("INSERT INTO {table} ({columns}) VALUES ({values})").format(
         table=sql.Identifier(table),
         columns=sql.SQL(", ").join(sql.Identifier(name) for name in frame.columns),
         values=sql.SQL(", ").join(sql.SQL("%s") for _ in frame.columns),
     )
     rows = frame.astype(object).where(frame.notna(), None).itertuples(index=False, name=None)
+
     # https://www.psycopg.org/psycopg3/docs/basic/usage.html#main-objects-in-psycopg-3
     cursor.executemany(query, list(rows))
 

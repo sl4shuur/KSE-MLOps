@@ -30,6 +30,7 @@ FEATURE_COLUMNS = (
 def resample_candles(candles: pd.DataFrame, strategy: StrategyConfig) -> pd.DataFrame:
     """Build timeframe bars on a full time grid; incomplete bars become NaN, never invented."""
     frame = candles.set_index("timestamp")
+
     # Epoch origin keeps bars aligned across batches: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.resample.html
     resampler = frame.resample(strategy.timeframe, origin="epoch", closed="left", label="left")
     bars = pd.DataFrame(
@@ -65,6 +66,7 @@ def build_features(candles: pd.DataFrame, strategy: StrategyConfig) -> pd.DataFr
         features[f"ema_{span}"] = _window_ema(close.to_numpy(), span, window) / close.to_numpy() - 1
     features["volatility"] = close.pct_change().rolling(VOLATILITY_BARS).std().to_numpy()
     mean_volume = np.asarray(bars["volume"].rolling(VOLUME_BARS).mean())
+
     # A zero mean volume has no relative value, so the row is dropped.
     usable_mean = np.where(mean_volume > 0, mean_volume, np.nan)
     features["relative_volume"] = bars["volume"].to_numpy() / usable_mean - 1
@@ -76,6 +78,7 @@ def build_features(candles: pd.DataFrame, strategy: StrategyConfig) -> pd.DataFr
 
 def _window_ema(values: np.ndarray, span: int, window: int) -> np.ndarray:
     """EMA started at the first bar of each lookback window, as one window at inference time."""
+
     # Weights (1 - alpha)^i with adjust=True: https://pandas.pydata.org/docs/user_guide/window.html#exponentially-weighted-window
     alpha = 2 / (span + 1)
     weights = (1 - alpha) ** np.arange(window)[::-1]

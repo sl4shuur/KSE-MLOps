@@ -1,6 +1,5 @@
 """Compare the majority class, the EMA rule, and logistic regression; track the run in MLflow."""
 
-import logging
 from dataclasses import dataclass
 
 import mlflow
@@ -15,13 +14,14 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from cryptosignal.config import Config, StrategyName
+from cryptosignal.core.custom_logger import get_custom_logger
 from cryptosignal.core.models import Signal, Symbol
 from cryptosignal.dataset.features import FEATURE_COLUMNS, FEATURE_VERSION, build_features
 from cryptosignal.dataset.labels import build_labels
 from cryptosignal.dataset.split import Split, assign_splits
 from cryptosignal.train.lineage import read_candles, resolve_lineage
 
-logger = logging.getLogger(__name__)
+logger = get_custom_logger(__name__)
 
 LABELS = [signal.value for signal in Signal]
 INPUT_COLUMNS = [*FEATURE_COLUMNS, "symbol"]
@@ -101,7 +101,7 @@ def train(
     lineage = resolve_lineage(config, revision)
     if lineage.dirty:
         logger.warning("The working tree has uncommitted changes; the run records HEAD anyway")
-    
+
     candles = read_candles(config, lineage.commit)
     model_rows = build_rows(config, candles, StrategyName.LOGISTIC_REGRESSION)
     rule_rows = build_rows(config, candles, StrategyName.EMA_RULE)
@@ -182,7 +182,7 @@ def train(
         if alias:
             # https://mlflow.org/docs/latest/api_reference/python_api/mlflow.client.html#mlflow.client.MlflowClient.set_registered_model_alias
             client.set_registered_model_alias(config.train.model_name, alias, str(version))
-    logger.info(
+    logger.success(
         f"Run {run.info.run_id}: validation macro-F1 {metrics['validation_macro_f1']:.4f}, "
         f"rule {metrics['rule_validation_macro_f1']:.4f}, "
         f"majority {metrics['majority_validation_macro_f1']:.4f}"
@@ -212,7 +212,7 @@ def reproduce(config: Config, run_id: str) -> TrainResult:
             f"Validation macro-F1 {result.validation_macro_f1:.6f} differs from {expected:.6f} "
             f"by {difference:.6f}, above {config.train.reproduce_tolerance}"
         )
-    logger.info(f"Reproduced {run_id} as {result.run_id}: difference {difference:.6f}")
+    logger.success(f"Reproduced {run_id} as {result.run_id}: difference {difference:.6f}")
     return result
 
 

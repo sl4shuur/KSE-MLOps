@@ -18,6 +18,7 @@ import rich_click as click
 from loguru import logger
 
 from cryptosignal.config import PROJECT_ROOT, LoggingConfig, get_config
+from cryptosignal.core import custom_logger
 
 # Configure Rich-Click
 click.rich_click.TEXT_MARKUP = "rich"
@@ -79,6 +80,7 @@ def _setup_logging(config: LoggingConfig) -> None:
     logger.remove()
     logger.add(sys.stderr, level=config.level, format=line_format)
     logger.add(config.directory / "app.log", level=config.level, format=line_format)
+
     # Route standard logging into Loguru: https://loguru.readthedocs.io/en/stable/overview.html#entirely-compatible-with-standard-logging
     logging.basicConfig(handlers=[_InterceptHandler()], level=0, force=True)
 
@@ -89,8 +91,10 @@ class _InterceptHandler(logging.Handler):
             level: str | int = logger.level(record.levelname).name
         except ValueError:
             level = record.levelno
+        # Skip logging internals and the SUCCESS helper so the line points at the caller.
+        helpers = (logging.__file__, custom_logger.__file__)
         frame, depth = inspect.currentframe(), 0
-        while frame and (depth == 0 or frame.f_code.co_filename == logging.__file__):
+        while frame and (depth == 0 or frame.f_code.co_filename in helpers):
             frame = frame.f_back
             depth += 1
         logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
