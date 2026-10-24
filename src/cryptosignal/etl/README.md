@@ -36,4 +36,4 @@ docker compose exec postgres psql -U mlflow -d warehouse -c "SELECT (SELECT coun
 | Quality gate fails on a broken batch | `BREAK=true` fails `quality_check` with `3 missing feature values` |
 
 > [!NOTE]
-> `make etl-run` unpauses the DAG, so Airflow also schedules the latest finished day. Screenshots of the failed task and a successful run graph are still to be added.
+> `make etl-run` unpauses the DAG, so Airflow also schedules the latest finished day.

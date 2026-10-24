@@ -28,4 +28,4 @@ Commit the updated `data/raw.dvc` with the code; never commit the Parquet files 
 make data-pull
 ```
 
-`data/raw.dvc` holds the dataset checksum. The Stage 2 dataset `[2024-11-01, 2026-11-01)` for three coins has `md5: a8ad6d30a579693a1d0852f9e6a20e12.dir`: 3 files, 25,028,986 bytes. It is under 200 MB, so it is not sampled.
+`data/raw.dvc` holds the dataset checksum. The Stage 2 dataset `[2024-11-01, 2026-11-01)` for three coins has `md5: a8ad6d30a579693a1d0852f9e6a20e12.dir`: 3 files, 25,028,986 bytes. It is under 200 MB, so it is not sampled. A pull on a clean clone fetched these 3 files and matched the hash.

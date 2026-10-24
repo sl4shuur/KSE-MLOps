@@ -26,5 +26,12 @@ make reproduce RUN=<run_id>
 
 The EMA rule beats the model. With a 3% take profit, LONG and SHORT are rare, and balanced class weights push the model to predict them too often.
 
-> [!NOTE]
-> The registered run ID and the reproduction result will be added after training from a clean tree.
+## Registered model
+
+| Item | Value |
+| --- | --- |
+| Model | `signal-classifier` version 2, alias `champion` |
+| Run | `90825b1776a94c8f8db51eb88fd89975` |
+| `git_commit` | `d1d15aa2f48ef66b862ebdbce5fab5d963ccdef4` (clean tree) |
+| `dvc_data_hash` | `a8ad6d30a579693a1d0852f9e6a20e12.dir` |
+| Reproduction | `make reproduce RUN=90825b1776a94c8f8db51eb88fd89975` logged run `2372a2da19fa4ef6be6081db4e6a3606` with validation macro-F1 0.1990, difference 0.000000 |

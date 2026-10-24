@@ -40,9 +40,9 @@ uv run src/cryptosignal/config.py
 | Property | Evidence a reviewer checks | Added in | Status |
 | --- | --- | --- | --- |
 | Repository reproducible from a clean clone | `make setup` and `make lint` succeed on a fresh clone; CI is green | Stage 1 | Setup and lint pass in a fresh source copy; remote CI is pending |
-| Design document exists and is current | [docs/design.md](docs/design.md) follows the template | Stage 1 | Stage 2 sections in progress |
-| Data versioned | `make data-pull` retrieves `data/raw` on a clean clone ([ingest](src/cryptosignal/ingest/README.md#versioning-with-dvc)) | Stage 2 | Versioned; clean-clone pull not yet checked |
+| Design document exists and is current | [docs/design.md](docs/design.md) follows the template | Stage 1 | Updated for Stage 2 |
+| Data versioned | `make data-pull` retrieves `data/raw` on a clean clone ([ingest](src/cryptosignal/ingest/README.md#versioning-with-dvc)) | Stage 2 | Done |
 | Pipeline idempotent | Two runs of 2026-10-30 give 864 candles and 576 feature rows each ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
-| Quality gate present | `BREAK=true` fails `quality_check` ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Screenshots pending |
+| Quality gate present | `BREAK=true` fails `quality_check` ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
 | Experiments tracked | Every MLflow run has parameters, metrics, `dvc_data_hash`, and `git_commit` ([train](src/cryptosignal/train/README.md)) | Stage 2 | Done |
-| Model registered with lineage | `signal-classifier@champion` tagged with both, reproduced by `make reproduce` ([train](src/cryptosignal/train/README.md)) | Stage 2 | Clean-tree run pending |
+| Model registered with lineage | `signal-classifier@champion` tagged with both, reproduced by `make reproduce` ([train](src/cryptosignal/train/README.md#registered-model)) | Stage 2 | Done |

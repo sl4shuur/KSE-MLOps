@@ -85,8 +85,8 @@ The entry price `e` is the open of the first 5-minute candle after the decision.
 
 Labels check the following 5-minute candles until each side is resolved or the history ends. There is no fixed label horizon.
 
-1. LONG: price reaches `e * 1.02`, and the lowest price up to that first TP candle stays at or above `e * 0.995`.
-2. SHORT: price reaches `e * 0.98`, and the highest price up to that first TP candle stays at or below `e * 1.005`.
+1. LONG: price reaches `e * (1 + TP)`, and the lowest price up to that first TP candle stays at or above `e * 0.995`.
+2. SHORT: price reaches `e * (1 - TP)`, and the highest price up to that first TP candle stays at or below `e * 1.005`.
 3. NONE: both sides are already rejected, because each crossed its 0.5% limit before its TP.
 
 Check the whole TP candle. We cannot know which price came first inside one 5-minute candle. Reject the label if that candle also crosses the 0.5% limit. This may reject some good trades, but avoids guessing. Both directions cannot pass these rules.
@@ -94,23 +94,25 @@ Check the whole TP candle. We cannot know which price came first inside one 5-mi
 > [!IMPORTANT]
 > A missing base candle or the end of history before a side resolves means an unknown label. Exclude these rows; do not mark them NONE. Future prices are only for labels, never features.
 
-Each labeled row stores `label_end_time`: the close of the last candle needed to decide its class. On the Stage 2 BTC history with 15-minute decisions, labels resolve in a median of about 10 hours, with a maximum near 6 days.
+Each labeled row stores `label_end_time`: the close of the last candle needed to decide its class. On the Stage 2 history of three coins with 15-minute decisions and a 3% TP, 209,603 rows get a label. They resolve in a median of 7 hours; 95% resolve within 46 hours and the longest takes 10.6 days. Classes are NONE 70.9%, SHORT 14.8%, and LONG 14.3%.
 
 The 1% research SL never changes a label: the 0.5% limit rejects an entry before the SL is reached. It is kept as the research stop level, matching 10% margin risk at 10x leverage. Keep research labels fixed when users change live risk settings.
 
 ## 5.2 Data
 
-Use [Bybit OHLCV](https://bybit-exchange.github.io/docs/v5/market/kline) for BTCUSDT, ETHUSDT, and SOLUSDT perpetual futures. Fields: exchange, coin, UTC candle-open time, open, high, low, close, volume, turnover. Check product type with [instrument metadata](https://bybit-exchange.github.io/docs/v5/market/instrument). Do not mix Binance into the first training dataset.
+Use [Bybit OHLCV](https://bybit-exchange.github.io/docs/v5/market/kline) for BTCUSDT, ETHUSDT, and SOLUSDT perpetual futures: category `linear`, interval 5 minutes, through `pybit`. `crypto-ingest` downloads the two-year history as Parquet; the Airflow `market_data` DAG fetches one UTC day per run. Fields: exchange, coin, UTC candle-open time, open, high, low, close, volume, turnover. Check product type with [instrument metadata](https://bybit-exchange.github.io/docs/v5/market/instrument). Do not mix Binance into the first training dataset.
 
 | Data check | Plan |
 | --- | --- |
-| Time axis | Real 5-minute base timestamps; fixed daily batch intervals, not the current wall clock. 5-minute candles need 5x fewer Bybit requests than 1-minute ones and build any timeframe that is a multiple of 5 minutes |
+| Time axis | Real 5-minute base timestamps; 5-minute candles need 5x fewer Bybit requests than 1-minute ones and build any timeframe that is a multiple of 5 minutes |
+| Batch grain | One UTC day per Airflow run, keyed on the run's data interval, never the wall clock: 288 base candles per coin |
 | History | `[2024-11-01, 2026-11-01)` UTC; two years, up to 630,720 rows across three coins |
 | Missing history | Retry the interval or use a verified official archive. If gaps remain, agree a smaller complete period and report the change |
-| Label delay | No fixed delay: a row gets its label once both sides resolve; the daily batch reads later history for labels and keeps unresolved rows out |
+| Label delay | No fixed delay: a row gets its label once both sides resolve, in a median of 7 hours and 95% within 46 hours (section 5.1). The daily batch downloads later days until the day's labels resolve; unresolved rows keep an empty label |
+| Data version | DVC hash of `data/raw`: `a8ad6d30a579693a1d0852f9e6a20e12.dir` (3 files, 25,028,986 bytes) on the MinIO remote `s3://dvc/raw`; `make data-pull` retrieves it on a clean clone. The dataset is under 200 MB, so it is not sampled |
 | Text corpus | [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/); store text, URL, publication/collection time, hash, and version |
 
-Save raw data and training datasets as Parquet. Track them with DVC in MinIO-compatible storage. Load features into PostgreSQL with `feature_version`. Use coin, time, and version as keys. Repeat intervals update the same rows. Save bounds, row counts, gaps, and label settings with each dataset version. Keep the full two-year dataset
+Save raw data as Parquet and track it with DVC in MinIO-compatible storage. Training rebuilds its rows from that raw version with the shared feature and label code, so the DVC hash and the Git commit identify the training data. The pipeline loads candles and features into the `warehouse` PostgreSQL database; `features` is keyed by coin, strategy, `feature_version`, and decision time. A rerun deletes and inserts the same day, so it adds no duplicates. MLflow records split bounds, row counts, and label settings with each run. Keep the full two-year dataset.
 
 Check timestamps, duplicates, missing bars, positive finite prices, nonnegative volume, and valid OHLC bounds. A bad batch fails. Keep the last good dataset/model and rerun the failed interval. Do not invent missing prices. Save a raw version after validation and a training version after processing.
 
@@ -120,18 +122,18 @@ X/Twitter and Telegram are useful alternatives. X has [search](https://docs.x.co
 
 ## 5.3 Techniques
 
-Compare always NONE, a simple rule, and one [LogisticRegression](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html) model for all coins. Rule assumption: LONG if EMA(12) is above EMA(26) by over 0.1% of close; SHORT if below by over 0.1%; otherwise NONE. A neural network is optional future work.
+Compare the majority class from train, a simple rule, and one [LogisticRegression](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html) model for all coins with balanced class weights. Rule: LONG if EMA(12) is above EMA(26) by over `train.rule_margin_pct` (0.1%) of close; SHORT if below by over that margin; otherwise NONE. A neural network is optional future work.
 
-| Feature | Calculation | Live source |
-| --- | --- | --- |
-| Returns | Price changes over 1, 4, 16 bars | Closed exchange candles |
-| Candle shape | `(close-open)/open`, `(high-low)/close` | Latest closed candle |
-| Trend | EMA(12)/close - 1, EMA(26)/close - 1 | Closed candle history |
-| Volatility | Standard deviation of 16 returns | Closed candle history |
-| Relative volume | Volume / 16-bar mean - 1; reject zero mean | Closed candle volume |
-| Coin ID | Fixed coin encoding | Worker settings |
+| Feature | Calculation | Training source | Serving-time source |
+| --- | --- | --- | --- |
+| Returns | Price changes over 1, 4, 16 bars | Raw DVC candles or `warehouse.features` | Windowed aggregate: the shared feature function on the last `lookback` of closed Bybit candles fetched at decision time |
+| Candle shape | `(close-open)/open`, `(high-low)/close` | Same | Same window, latest closed bar |
+| Trend | EMA(12)/close - 1, EMA(26)/close - 1 | Same | Same window; EMAs start at its first bar |
+| Volatility | Standard deviation of 16 returns | Same | Same window |
+| Relative volume | Volume / 16-bar mean - 1; reject zero mean | Same | Same window |
+| Coin ID | One-hot coin code | Row symbol | The request itself: the worker's coin |
 
-Use one shared feature function in ETL, training, and serving, with the strategy settings as parameters. EMAs start at the first bar of the lookback window, so a batch row equals the same window computed alone at serving time. Exclude rows whose lookback window has a gap or too few bars. Fit scaling on train data only. Save preprocessing with the model, feature order, feature version, timeframe, lookback, and label settings, and log them in MLflow. A model never runs on another feature configuration: a mismatch makes the service unready. No separate feature-store service is needed.
+Use one shared feature function in ETL, training, and serving, with the strategy settings as parameters. EMAs start at the first bar of the lookback window, so a batch row equals the same window computed alone at serving time. Exclude rows whose lookback window has a gap or too few bars. Fit scaling on train data only. Save preprocessing with the model, feature order, feature version, timeframe, lookback, and label settings, and log them in MLflow. A model never runs on another feature configuration: a mismatch makes the service unready. No separate feature-store service is needed; the optional Feast step was skipped because one shared function already gives point-in-time correct windows.
 
 For Stage 3, compare LLM-only and RAG strategies. Start with CPU embeddings, 384 dimensions, 512-token chunks, 64-token overlap, and top-k 3 in pgvector. Short RSS items can stay whole. Public settings are in `config.yaml`, credentials in `.env`, and prompts in versioned files. Groq is the first provider assumption; ChatGPT-plan OAuth is an alternative. Use OpenInference/Phoenix for calls, retrieval, and tool traces.
 
@@ -149,7 +151,7 @@ Use the same UTC split for all coins:
 
 Keep a row in a split only if its decision time and its `label_end_time` both fall inside that split. This removes training rows whose labels use validation data, without a fixed margin. Features may use earlier history, never future data. Do not randomly split or change validation/test class ratios. Class weights may use train data only.
 
-Log scores from section 3, seed, settings, commit, package lock, DVC version, and feature/label versions in MLflow. Compare candidates on validation, then test once. Keep poor results too. The owner chooses the serving alias manually.
+`crypto-train` logs macro-F1 per split and per coin, seed, strategy and label settings, split bounds, row counts, the requirements exported from `uv.lock`, and the tags `git_commit` and `dvc_data_hash` in MLflow. Compare candidates on validation, then test once. Keep poor results too. The owner chooses the serving alias manually with `make train ALIAS=champion`. `make reproduce RUN=<run_id>` retrains a run from its commit and DVC data version and fails if validation macro-F1 differs by more than 0.0001.
 
 Stage 3: at least 30 questions, hit@k, MRR, answer/source correctness, three top-k settings, and p50/p95 over at least 10 calls. Record tokens and cost. Judge trading direction only when matching market labels exist. Stage 5: at least 10 tasks, refusal and budget-exhaustion cases, two evaluation runs, and traces using both tools. Good retrieval does not prove trading profit.
 
@@ -184,27 +186,27 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph L1["1. Data ingestion"]
-        Ingest["Airflow: Bybit daily batches + RSS collector"]
+        Ingest["Airflow DAG market_data: daily Bybit batch + RSS collector"]
     end
     subgraph L2["2. Preprocessing and transformation"]
-        Gate["QUALITY GATE: schema, intervals, OHLC / text, duplicates"]
-        Version["DVC VERSION POINT: accepted raw Parquet and corpus / MinIO"]
-        Transform["Causal market features + historical labels; normalized RSS"]
+        Gate["QUALITY GATE: validate + quality_check tasks"]
+        Version["DVC VERSION POINT: data/raw Parquet on MinIO s3://dvc/raw"]
+        Transform["cryptosignal.dataset: features + labels; normalized RSS"]
         Gate --> Version --> Transform
     end
     subgraph L3["3. Feature store layer: offline and online paths"]
-        Offline["OFFLINE: PostgreSQL feature table + DVC training Parquet"]
+        Offline["OFFLINE: warehouse.features (feature_version) + DVC raw Parquet"]
         Online["ONLINE: shared feature function on closed exchange candles"]
         StoreNote["Separate online feature store: not needed for one source/model"]
         Corpus["RSS corpus -> pgvector index"]
     end
     subgraph L4["4. Training pipeline"]
-        Train["Manual Airflow trigger: rule baseline + LogisticRegression"]
+        Train["crypto-train (manual): majority, EMA rule, LogisticRegression"]
         Evaluate["Temporal validation, macro-F1 and lineage"]
         Train --> Evaluate
     end
     subgraph L5["5. Registry and deployment"]
-        Registry["MLflow tracking + registry alias / MinIO artifacts"]
+        Registry["MLflow: signal-classifier@champion, artifacts on MinIO"]
         Deploy["Owner promotes alias; FastAPI service restarts"]
         Registry --> Deploy
     end
@@ -248,7 +250,7 @@ Training uses stored features and future labels. Serving uses current features f
 flowchart TB
     subgraph Local["Local laptop: Docker Compose; Minikube for Stage 4"]
         Runtime["CLI launcher / TradingRunner\nAWS: EKS-hosted containers"]
-        Airflow["Airflow: ingestion and manual training DAGs\nAWS: MWAA / SageMaker Pipelines alternative"]
+        Airflow["Airflow: market_data DAG\nAWS: MWAA / SageMaker Pipelines alternative"]
         DB["PostgreSQL + pgvector\nAWS: RDS PostgreSQL; OpenSearch vector alternative"]
         Objects["MinIO-compatible storage / DVC remote\nAWS: S3"]
         Tracker["MLflow tracking + registry\nAWS: EKS-hosted MLflow; SageMaker with MLflow alternative"]
@@ -292,15 +294,15 @@ flowchart TB
 | Alerts | ntfy through `Notifier` | ntfy on EKS; SNS alternative |
 | LLM | External Groq or ChatGPT plan | Same provider; Bedrock alternative |
 
-The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores.
+The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores. Dockerfiles, the MLflow start script, and the PostgreSQL init script are in `infra/`.
 
-Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its metadata in an `airflow` database. A PostgreSQL init script creates the `airflow` and `warehouse` databases on the same server when the volume is new, and MLflow creates the `mlflow` and `dvc` buckets at startup, so no one-shot containers remain. The `market_data` DAG runs `extract -> validate -> transform -> load -> quality_check` once per UTC day, keyed on the run's data interval. `load` deletes and inserts the day in one transaction in the `candles` and `features` tables; `features` is keyed by coin, strategy, `feature_version`, and decision time. A remote data round trip still needs verification. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
+Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its metadata in an `airflow` database. A PostgreSQL init script creates the `airflow` and `warehouse` databases on the same server when the volume is new, and MLflow creates the `mlflow` and `dvc` buckets at startup, so no one-shot containers remain. The `market_data` DAG runs `extract -> validate -> transform -> load -> quality_check` once per UTC day, keyed on the run's data interval. `load` deletes and inserts the day in one transaction in the `candles` and `features` tables; `features` is keyed by coin, strategy, `feature_version`, and decision time. A clean clone retrieves the data with `make data-pull`; this was checked on 2026-12-12. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
 
-Bootstrap passes adapters to consumers. `Notifier.send(Notification)` sends typed data through `NtfyNotifier`. `config.py` loads public `config.yaml` and secret `.env` settings into typed fields; credentials use `SecretStr`. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
+`Notifier.send(Notification)` will send typed data through `NtfyNotifier`. `config.py` loads `config.yaml` and `.env` into typed fields; future credentials use `SecretStr`. In Stage 2, `.env` holds only the MinIO keys that Compose and DVC read. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
 
 ## 6.3 Performance
 
-Hourly batches make data easy to check and repeat. Training starts manually. Workers poll each minute and use live closed candles, so they do not wait for the hourly data pipeline.
+Daily batches make data easy to check and repeat; a batch for three coins takes about 10 seconds. Training starts manually and takes about 30 seconds on CPU. Workers poll each minute and use live closed candles, so they do not wait for the daily data pipeline.
 
 Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Check section 4 speed targets in Stage 4. Keep the last processed candle in memory; a restart can revisit it.
 
@@ -308,11 +310,13 @@ Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision g
 
 Only the owner and internal services may call APIs. Expose local ports on localhost; use ClusterIP/port-forwarding in Minikube. Public access needs a separate design. Trading uses demo endpoints only.
 
+In the local Stage 2 stack, PostgreSQL trusts local connections without a password and Airflow lets everyone in as admin. This is safe only because every port listens on `127.0.0.1`; a shared host needs passwords and login. MinIO keys stay in the untracked `.env`.
+
 Keep credentials out of Git, images, data, and traces. `SecretStr` hides normal output but does not encrypt `.env`. Give keys only needed permissions. Keep OAuth sessions in protected local storage. News cannot change tool access, risk, credentials, or model aliases.
 
 ## 6.5 Data privacy
 
-Use public candles and publisher text/URLs, not user profiles. Send only needed public data to the LLM, without account IDs or secrets. Check rights for imported text.
+Use public candles and publisher text/URLs, not user profiles. Stage 2 stores only public Bybit market data in DVC, the warehouse, and MLflow; model artifacts hold the fitted pipeline and package list, never keys. Send only needed public data to the LLM, without account IDs or secrets. Check rights for imported text.
 
 Keep research data/models for the course plus 90 days. Keep request logs, traces, demo exports, and monitoring history for 30 days. Remove credentials when an account is disconnected.
 
@@ -365,11 +369,13 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 
 | Owner / consumer | Contract |
 | --- | --- |
-| Bybit market API | Symbol and UTC interval -> checked closed candles |
+| Bybit market API | Symbol and UTC interval -> checked closed 5-minute candles (`fetch_candles`) |
+| Airflow `market_data` / warehouse | Data interval -> one day in `candles` and `features`, replaced in one transaction; `quality_check` fails on wrong counts or missing values |
+| DVC remote | `data/raw.dvc` hash -> raw Parquet on `s3://dvc/raw` (`make data-pull`) |
 | Binance API | Same adapter contract; test and report its status separately |
 | Bybit Demo | Typed order -> acknowledgement, order/position state, fills; acknowledgement is not a fill |
 | RSS publisher | Item -> text, URL, dates, hash, corpus version |
-| MLflow / owner | Alias -> model with code/data/feature/label versions |
+| MLflow / owner | `models:/signal-classifier@champion` -> fitted pipeline; version tags `git_commit` and `dvc_data_hash`; model metadata holds feature version, columns, timeframe, lookback, and label settings |
 | Workers / ML API | Versioned features -> probabilities, class, model version |
 | News strategy / LLM | Coin and context -> LONG/SHORT/NONE with sources; no direct exchange tool |
 | Monitoring / owner | Typed alert -> ntfy -> received browser notification |
@@ -406,7 +412,17 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 
 ## 7.2 Experiment results
 
-Stage 2 will add run IDs, baseline scores, versions, and repeat-run evidence. Stage 3 adds RAG results. No results exist yet.
+Stage 2 run `90825b1776a94c8f8db51eb88fd89975` is registered as `signal-classifier` version 2 with alias `champion`. It used commit `d1d15aa2f48ef66b862ebdbce5fab5d963ccdef4` with a clean tree and data `a8ad6d30a579693a1d0852f9e6a20e12.dir`. The split has 156,709 train, 26,281 validation, and 26,147 test rows. Settings: 15-minute timeframe, 24-hour lookback, TP 3%, adverse limit 0.5%, seed 42.
+
+| Model | Validation macro-F1 | Test macro-F1 |
+| --- | --- | --- |
+| Majority class (NONE) | 0.278 | 0.284 |
+| EMA rule | 0.296 | 0.329 |
+| Logistic regression | 0.199 | 0.182 |
+
+The EMA rule beats logistic regression, and the model is below the majority class. With a 3% TP, LONG and SHORT are rare, and balanced class weights push the model to predict them too often. Per-coin validation macro-F1 for the model is BTC 0.141, ETH 0.206, and SOL 0.195. `make reproduce` retrained the run as `2372a2da19fa4ef6be6081db4e6a3606` with the same validation macro-F1, a difference of 0.000000.
+
+Two runs of the 2026-10-30 batch each left 864 candles and 576 feature rows. A run with a deliberately broken batch failed `quality_check` with 3 missing feature values. Stage 3 adds RAG results.
 
 ## 7.3 Performance benchmarks
 
@@ -414,7 +430,7 @@ Stage 4 will add measured latency, resources, startup time, drift replay, and a 
 
 ## 7.4 Milestones
 
-- Stage 2: build data checks, DVC storage, features/labels, baselines, and MLflow registration. Demo execution is a separate optional slice.
-- Stage 3: build RSS RAG; test 30 questions and three retrieval settings; record prompts, latency, tokens, and cost.
-- Stage 4: deploy services and tracking on Minikube; load by alias; show metrics, drift, and a received alert.
-- Stage 5: test the agent with both tools, traces, refusal, budget limits, and two evaluation runs.
+- [x] Stage 2: data checks, DVC storage, the daily Airflow pipeline, features/labels, baselines, and MLflow registration with reproduction. Demo execution is a separate optional slice.
+- [ ] Stage 3: build RSS RAG; test 30 questions and three retrieval settings; record prompts, latency, tokens, and cost.
+- [ ] Stage 4: deploy services and tracking on Minikube; load by alias; show metrics, drift, and a received alert.
+- [ ] Stage 5: test the agent with both tools, traces, refusal, budget limits, and two evaluation runs.
