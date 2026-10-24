@@ -19,6 +19,9 @@ make data-pull
 
 Set a local MinIO password in `.env` before `make infra-up`.
 
+> [!IMPORTANT]
+> MinIO and MLflow run locally, and their data lives in Docker volumes on the owner's machine. The dataset hash and the registered run in this repository exist there and are shown during the defense. On another machine, a new Compose stack starts empty: `make data-pull` and `make reproduce` need a copy of those volumes, or new data from `crypto-ingest` and a new `make train` run, which give their own hash and run ID.
+
 | Task | Command | Details |
 | --- | --- | --- |
 | Download candles | `uv run crypto-ingest --help` | [ingest](src/cryptosignal/ingest/README.md) |

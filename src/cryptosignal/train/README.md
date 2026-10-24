@@ -16,6 +16,20 @@ Reproduce a logged run. The command reads the run's commit and data version from
 make reproduce RUN=<run_id>
 ```
 
+Later commits move HEAD away from the run's commit, so check that commit out first and return afterwards. For the registered champion:
+
+```bash
+git checkout d1d15aa2f48ef66b862ebdbce5fab5d963ccdef4
+```
+
+```bash
+make reproduce RUN=90825b1776a94c8f8db51eb88fd89975
+```
+
+```bash
+git checkout stage-2
+```
+
 ## Results
 
 | Model | Validation macro-F1 | Test macro-F1 |
