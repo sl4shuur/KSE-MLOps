@@ -8,6 +8,7 @@ Shared files stay at the top: `config.py` (typed settings), `cli_common.py` (Ric
 | [`dataset/`](dataset/README.md) | Features, labels, and splits shared by ETL, training, and serving | — |
 | [`etl/`](etl/README.md) | Daily Airflow ETL steps and the PostgreSQL warehouse tables | `dags/market_data.py` |
 | [`train/`](train/README.md) | Model comparison, MLflow tracking, registration, and reproduction | `crypto-train` |
+| [`news/`](news/README.md) | News sources, pgvector retrieval, the LLM strategy, and its evaluation | `crypto-news` |
 
 ## Logging
 

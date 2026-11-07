@@ -136,7 +136,6 @@ class TrainConfig(ConfigModel):
 
 class NewsConfig(ConfigModel):
     rss_url: str
-    corpus: ProjectPath
     eval_set: ProjectPath
     rss_directory: ProjectPath
     chunk_size: int = Field(ge=1)

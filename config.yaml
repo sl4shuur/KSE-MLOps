@@ -38,3 +38,26 @@ train:
   max_iter: 1000
   rule_margin_pct: 0.1
   reproduce_tolerance: 0.0001
+
+news:
+  rss_url: https://www.coindesk.com/arc/outboundfeeds/rss/
+  eval_set: data/news/eval.jsonl
+  rss_directory: data/news/rss
+  chunk_size: 120
+  chunk_overlap: 20
+  embedding_model: sentence-transformers/all-MiniLM-L6-v2
+  embedding_dimensions: 384
+  top_k: 3
+
+# Groq OpenAI-compatible API; the key is GROQ_API_KEY in .env.
+llm:
+  base_url: https://api.groq.com/openai/v1
+  model: openai/gpt-oss-20b
+  temperature: 0
+  max_completion_tokens: 1024
+  reasoning_effort: low
+  signal_prompt: prompts/news_signal.md
+  judge_prompt: prompts/judge.md
+  input_price_per_million: 0.17
+  output_price_per_million: 0.36
+  experiment: news-signal

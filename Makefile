@@ -1,11 +1,11 @@
-.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce
+.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce news-collect news-index news-eval
 
 export MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD := false
 # MLflow 3.16 prints an AI-assistant hint on import
 export MLFLOW_DISABLE_AGENT_HINT := 1
 
 setup:
-	uv sync --locked --group test --group data --group airflow --group train
+	uv sync --locked --group test --group data --group airflow --group train --group rag
 
 lint:
 	uv run --locked --group test ruff check .
@@ -19,7 +19,7 @@ infra-down:
 
 # DVC with an S3-compatible remote: https://doc.dvc.org/user-guide/data-management/remote-storage/amazon-s3
 data-version:
-	uv run --locked --group data dvc add data/raw
+	uv run --locked --group data dvc add data/raw data/news/rss
 
 data-push:
 	uv run --env-file .env --locked --group data dvc push
@@ -44,3 +44,15 @@ train:
 # Retrain a logged run from its commit and data version and compare its validation macro-F1.
 reproduce:
 	uv run --env-file .env --locked --group data --group train crypto-train --reproduce $(RUN)
+
+# News corpus, vector index, and LLM evaluation; TOP_K=0 runs the LLM without retrieval.
+NEWS := uv run --env-file .env --locked --group data --group train --group rag crypto-news
+
+news-collect:
+	$(NEWS) collect
+
+news-index:
+	$(NEWS) index
+
+news-eval:
+	$(NEWS) evaluate $(if $(TOP_K),--top-k $(TOP_K))
