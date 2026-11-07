@@ -42,7 +42,7 @@ def collect() -> None:
 
 @news.command(name="index", help="Rebuild the vector index from a corpus file.")
 @click.option(
-    "--corpus", type=click.Path(exists=True, path_type=Path), help="Defaults to news.dataset."
+    "--corpus", type=click.Path(exists=True, path_type=Path), help="Defaults to news.eval_set."
 )
 def rebuild(corpus: Path | None) -> None:
     config = get_config()

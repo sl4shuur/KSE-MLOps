@@ -49,6 +49,8 @@ make news-collect
 
 Each run logs the model, temperature, token limit, reasoning effort, top-k, chunk settings, and embedding model as parameters; the SHA-256 of both prompts, the labeled news file, and the Git commit as tags; and macro-F1, trade score, judge score, hit rate, MRR, tokens, cost, and p50/p95 latency as metrics.
 
+Every case is also an MLflow trace linked to the run (experiment `news-signal`, tab Traces): a span per case with the item as input and the reply as output, a retriever span with the found chunks, one LLM span per Groq call with prompt, reply, and tokens, and a judge span. The reference label (`expected`), `trade_credit`, and `judge` are attached to each trace as assessments, so wrong answers can be filtered and read in the UI.
+
 ## Results
 
 > [!NOTE]

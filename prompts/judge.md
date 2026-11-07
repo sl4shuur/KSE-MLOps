@@ -1,3 +1,5 @@
+# Judge Prompt
+
 You check whether a short trading reason is supported by the news it was given.
 
 News:
