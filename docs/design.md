@@ -72,6 +72,12 @@ Strategies use market entries; adapters may support other types. Open positions/
 
 Classify each possible entry as LONG, SHORT, or NONE. Use logistic regression for classes, not for a future price. A fixed-time price forecast was rejected because the app needs signals.
 
+### LLM component (Stage 3)
+
+The news strategy does the same task with an LLM: given a news item at its publication time, it returns the affected coin, LONG, SHORT, or NONE, and a one-sentence reason. It is independent of the Lab 2 models and is scored with the same macro-F1. Retrieval adds context: the item is embedded and the nearest chunks published before it go into the prompt.
+
+The main corpus is `data/news/eval.jsonl`: 100 real crypto news items from January 2024 to December 2026, paraphrased with source URLs, each with an editorial reference asset and direction (13 LONG, 12 SHORT, 75 NONE) and an optional event group. The same file is the evaluation set; the labels are never sent to the model. A second corpus is snapshots of the public [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/) feed: title and summary only, kept in DVC because the text belongs to the publisher.
+
 ### Historical labels
 
 Three durations are separate. The **timeframe** is the candle size a strategy decides on. The **lookback** is how much past history its features read. The **position lifetime** lasts until the exchange closes the position at SL or TP. The timeframe and the batch never close a position, and no fixed time after the signal does either.
@@ -110,7 +116,7 @@ Use [Bybit OHLCV](https://bybit-exchange.github.io/docs/v5/market/kline) for BTC
 | Missing history | Retry the interval or use a verified official archive. If gaps remain, agree a smaller complete period and report the change |
 | Label delay | No fixed delay: a row gets its label once both sides resolve, in a median of 7 hours and 95% within 46 hours (section 5.1). The daily batch downloads later days until the day's labels resolve; unresolved rows keep an empty label |
 | Data version | DVC hash of `data/raw`: `a8ad6d30a579693a1d0852f9e6a20e12.dir` (3 files, 25,028,986 bytes) on the MinIO remote `s3://dvc/raw`; `make data-pull` retrieves it on a clean clone. The dataset is under 200 MB, so it is not sampled |
-| Text corpus | [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/); store text, URL, publication/collection time, hash, and version |
+| Text corpus | Labeled news set in Git (main) and [CoinDesk RSS](https://www.coindesk.com/arc/outboundfeeds/rss/) snapshots in DVC; each item keeps ID, title, text, URL, publication and collection time; runs log the corpus SHA-256 |
 
 Save raw data as Parquet and track it with DVC in MinIO-compatible storage. Training rebuilds its rows from that raw version with the shared feature and label code, so the DVC hash and the Git commit identify the training data. The pipeline loads candles and features into the `warehouse` PostgreSQL database; `features` is keyed by coin, strategy, `feature_version`, and decision time. A rerun deletes and inserts the same day, so it adds no duplicates. MLflow records split bounds, row counts, and label settings with each run. Keep the full two-year dataset.
 
@@ -135,7 +141,7 @@ Compare the majority class from train, a simple rule, and one [LogisticRegressio
 
 Use one shared feature function in ETL, training, and serving, with the strategy settings as parameters. EMAs start at the first bar of the lookback window, so a batch row equals the same window computed alone at serving time. Exclude rows whose lookback window has a gap or too few bars. Fit scaling on train data only. Save preprocessing with the model, feature order, feature version, timeframe, lookback, and label settings, and log them in MLflow. A model never runs on another feature configuration: a mismatch makes the service unready. No separate feature-store service is needed; the optional Feast step was skipped because one shared function already gives point-in-time correct windows.
 
-For Stage 3, compare LLM-only and RAG strategies. Start with CPU embeddings, 384 dimensions, 512-token chunks, 64-token overlap, and top-k 3 in pgvector. Short RSS items can stay whole. Public settings are in `config.yaml`, credentials in `.env`, and prompts in versioned files. Groq is the first provider assumption; ChatGPT-plan OAuth is an alternative. Use OpenInference/Phoenix for calls, retrieval, and tool traces.
+For Stage 3, compare LLM-only (`top_k=0`) and RAG. Chunks are word windows (120 words, 20 overlap) embedded with `sentence-transformers/all-MiniLM-L6-v2` on CPU (384 dimensions) into a pgvector table in the `warehouse` database; search uses cosine distance and only news published by the decision time. The LLM is `openai/gpt-oss-20b` on Groq through its OpenAI-compatible API, temperature 0, JSON replies, low reasoning effort. All of these live in the `news` and `llm` sections of `config.yaml`; the key is in `.env`; prompts are files whose SHA-256 is logged on every run. Every evaluation case is an MLflow trace linked to its run, with retrieval, model, and judge spans and token counts; the reference label, trade credit, and judge score are attached to it as assessments. Phoenix stays planned for the Stage 5 agent.
 
 For Stage 5, allow `retrieve(query)` and deployed `predict(features)`. A news signal does not need ML agreement or an ML call every time. Limit each decision to 6 LLM requests, 6 tool calls, and 60 seconds. On weak evidence or budget limits, return NONE with a reason. The agent cannot send orders, change risk, or promote models. Treat news as data, not instructions.
 
@@ -153,7 +159,7 @@ Keep a row in a split only if its decision time and its `label_end_time` both fa
 
 `crypto-train` logs macro-F1 per split and per coin, seed, strategy and label settings, split bounds, row counts, the requirements exported from `uv.lock`, and the tags `git_commit` and `dvc_data_hash` in MLflow. Compare candidates on validation, then test once. Keep poor results too. The owner chooses the serving alias manually with `make train ALIAS=champion`. `make reproduce RUN=<run_id>` retrains a run from its commit and DVC data version and fails if validation macro-F1 differs by more than 0.0001.
 
-Stage 3: at least 30 questions, hit@k, MRR, answer/source correctness, three top-k settings, and p50/p95 over at least 10 calls. Record tokens and cost. Judge trading direction only when matching market labels exist. Stage 5: at least 10 tasks, refusal and budget-exhaustion cases, two evaluation runs, and traces using both tools. Good retrieval does not prove trading profit.
+Stage 3: 100 labeled news items, 42 of them with a paraphrased retrieval question whose only relevant document is that item. Each `make news-eval` run logs hit rate and MRR at the run's top-k, macro-F1 of the direction, a trade score (half credit for the right direction on another coin), an LLM-judge score (1 if the reason is supported by the news it was given; versioned judge prompt), tokens, cost, and p50/p95 over all decision calls. Vary top-k over 0, 1, 3, and 5 with everything else fixed. The index stores the corpus SHA-256, and evaluation refuses an index built from another corpus. Stage 5: at least 10 tasks, refusal and budget-exhaustion cases, two evaluation runs, and traces using both tools. Good retrieval does not prove trading profit.
 
 ## 5.5 Human in the loop
 
@@ -244,6 +250,28 @@ flowchart TB
 
 Training uses stored features and future labels. Serving uses current features from the same code. Validate before the raw DVC version; check processed data again before release. Monitoring uses real API request logs, not hand-edited test files.
 
+### Retrieval pipeline (Stage 3)
+
+```mermaid
+flowchart LR
+    subgraph Ingest["make news-index"]
+        Corpus["data/news/eval.jsonl\nor RSS snapshot"] --> Chunk["Chunk: 120 words, 20 overlap"]
+        Chunk --> Embed["Embed: all-MiniLM-L6-v2 (CPU)"]
+        Embed --> Index["pgvector table news_chunks\nwarehouse database"]
+    end
+    Config["config.yaml: news + llm sections"] -.-> Chunk
+    Config -.-> Embed
+    Config -.-> Retrieve
+    subgraph Query["make news-eval"]
+        Question["News item: title, text, publication time"] --> Retrieve["Retrieve top-k published before it"]
+        Index --> Retrieve
+        Retrieve --> LLM["Groq openai/gpt-oss-20b\nprompts/news_signal.md (hashed)"]
+        LLM --> Answer["Coin + signal + reason"]
+        Answer --> Judge["Judge: prompts/judge.md (hashed)"]
+        Judge --> Run["MLflow run: params, hashes, metrics, tokens, cost, latency"]
+    end
+```
+
 ### Deployment draft
 
 ```mermaid
@@ -304,6 +332,8 @@ Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its m
 
 Daily batches make data easy to check and repeat; a batch for three coins takes about 10 seconds. Training starts manually and takes about 30 seconds on CPU. Workers poll each minute and use live closed candles, so they do not wait for the daily data pipeline.
 
+The LLM runs on the Groq API rather than locally. An API needs no GPU and gives a fast hosted model, but costs money per token, sends the prompt and news to a third party, and can change the model behind a name. Self-hosting with vLLM on the owner's RTX 5050 (8 GB) would keep data local and cost only electricity, but limits the model to about 1–3 billion parameters with 4-bit quantization and needs GPU setup. The corpus is public news, so privacy does not decide it. Measured on 100 decision calls per run: p50 0.31–0.35 s and p95 0.69–0.82 s for top-k 0 to 5, well inside the minute between worker decisions.
+
 Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Check section 4 speed targets in Stage 4. Keep the last processed candle in memory; a restart can revisit it.
 
 ## 6.4 Security
@@ -361,6 +391,8 @@ Local use has no AWS bill. The cloud example uses Ireland, 730 hours/month, On-D
 
 Budget USD 950–1,100/month, including a small reserve. LLM fees, tax, support, and large transfers are extra. Four IPv4 addresses serve two NAT gateways and the ALB.
 
+LLM cost is measured per evaluation run from the tokens Groq reports, at USD 0.17 per million input and USD 0.36 per million output tokens for `openai/gpt-oss-20b`; reasoning tokens are billed as output. Measured: USD 0.0204 per 100-item run without retrieval and USD 0.0254 at top-k 3, which is about USD 0.00013 per call or USD 0.00025 per news item with its judge call. Embeddings run on the local CPU.
+
 MLflow, Phoenix, Pushgateway, ntfy, and apps share these nodes. MWAA has its own database; RDS serves other data. Unused managed alternatives cost zero in this estimate. Local API/LLM fees still apply.
 
 Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.amazon.com/eks/pricing/), [EC2 Ireland Linux rates](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/EU%20(Ireland)/Linux/index.json), [EBS](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ebs.json), [RDS Ireland](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-1/index.json), [MWAA](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/mwaa/USD/current/mwaa.json), [S3](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/s3/USD/current/s3-standard.json), [Managed Grafana](https://aws.amazon.com/grafana/pricing/), [Managed Prometheus](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/prometheus/USD/current/prometheus.json), [NAT](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/natgateway.json), [load balancing](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/elb/USD/current/elb.json), and [IPv4](https://aws.amazon.com/vpc/pricing/). Round-off and rate changes can alter the total.
@@ -409,6 +441,8 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 | Feast, Kafka, Spark | Central features and large streams | Too much setup for this small system |
 | X/Twitter or Telegram first | Social signals | RSS is simpler; access/terms links are in 5.2 |
 | Custom metrics/UI | Fewer containers | More code than ready-made monitoring tools |
+| Local LLM with vLLM | No token cost; news stays local | 8 GB GPU limits model size and needs setup; Groq is faster to use for the course |
+| Qdrant | Dedicated vector database | pgvector runs in the PostgreSQL we already have |
 
 ## 7.2 Experiment results
 
@@ -422,7 +456,18 @@ Stage 2 run `90825b1776a94c8f8db51eb88fd89975` is registered as `signal-classifi
 
 The EMA rule beats logistic regression, and the model is below the majority class. With a 3% TP, LONG and SHORT are rare, and balanced class weights push the model to predict them too often. Per-coin validation macro-F1 for the model is BTC 0.141, ETH 0.206, and SOL 0.195. `make reproduce` retrained the run as `2372a2da19fa4ef6be6081db4e6a3606` with the same validation macro-F1, a difference of 0.000000.
 
-Two runs of the 2026-10-30 batch each left 864 candles and 576 feature rows. A run with a deliberately broken batch failed `quality_check` with 3 missing feature values. Stage 3 adds RAG results.
+Two runs of the 2026-10-30 batch each left 864 candles and 576 feature rows. A run with a deliberately broken batch failed `quality_check` with 3 missing feature values.
+
+Stage 3 news strategy: the index has 100 documents as 100 chunks. Each run answers 100 labeled news items with `openai/gpt-oss-20b` on Groq (temperature 0, low reasoning effort); hit rate and MRR use the 42 retrieval questions. Only top-k changes between runs.
+
+| top-k | Hit rate@k | MRR | Macro-F1 | Trade score | Judge | Tokens in / out | Cost, USD | p50 / p95, s | Run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 (LLM only) | – | – | 0.703 | 0.855 | 0.530 | 72,628 / 22,502 | 0.0204 | 0.310 / 0.761 | `be34d9da2c554e7581e041e8c0468f07` |
+| 1 | 0.595 | 0.595 | 0.736 | 0.865 | 0.670 | 81,804 / 23,370 | 0.0223 | 0.337 / 0.692 | `65fc7e43677b49fc81d076e913a73ff7` |
+| 3 | 0.833 | 0.694 | **0.803** | **0.890** | **0.770** | 100,910 / 22,832 | 0.0254 | 0.346 / 0.821 | `6245b5f1755a4d0e95a31afe709368d0` |
+| 5 | 0.905 | 0.711 | 0.697 | 0.855 | 0.720 | 119,593 / 23,246 | 0.0287 | 0.329 / 0.725 | `3effc26b92154fa7a83c6cbdf6b62d83` |
+
+Top-k 3 gives the best macro-F1, trade score, and judge score and is the configured default; top-k 5 retrieves more relevant items but adds unrelated ones that pull the decision off. The LLM macro-F1 of 0.70–0.80 is on editorial news labels and is not comparable with the 0.28–0.33 of the Stage 2 models on price-based labels; it shows the component works, not that it trades profitably. With 25 directional cases, the gaps between runs are a few answers each.
 
 ## 7.3 Performance benchmarks
 
@@ -431,6 +476,6 @@ Stage 4 will add measured latency, resources, startup time, drift replay, and a 
 ## 7.4 Milestones
 
 - [x] Stage 2: data checks, DVC storage, the daily Airflow pipeline, features/labels, baselines, and MLflow registration with reproduction. Demo execution is a separate optional slice.
-- [ ] Stage 3: build RSS RAG; test 30 questions and three retrieval settings; record prompts, latency, tokens, and cost.
+- [x] Stage 3: build the news RAG; test 30 questions and three retrieval settings; record prompts, latency, tokens, and cost.
 - [ ] Stage 4: deploy services and tracking on Minikube; load by alias; show metrics, drift, and a received alert.
 - [ ] Stage 5: test the agent with both tools, traces, refusal, budget limits, and two evaluation runs.

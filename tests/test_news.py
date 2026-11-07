@@ -9,7 +9,6 @@ from cryptosignal.core.models import Signal
 from cryptosignal.news.evaluate import (
     WRONG_ASSET_CREDIT,
     EvalCase,
-    earlier_in_group,
     hit_rate,
     latency_quantiles,
     load_cases,
@@ -21,6 +20,9 @@ from cryptosignal.news.llm import Coin, SignalReply, load_prompt
 from cryptosignal.news.sources import FileNewsSource, NewsItem, parse_rss, save_items
 
 NOW = datetime(2026, 10, 21, tzinfo=UTC)
+
+# Lab 3 asks for at least thirty retrieval questions.
+MIN_QUESTIONS = 30
 RSS = """<?xml version="1.0"?>
 <rss version="2.0"><channel><title>Feed</title>
 <item><title>Bitcoin &amp; markets</title><link>https://example.com/a</link>
@@ -48,11 +50,13 @@ def test_labeled_set_loads_with_unique_ids() -> None:
     assert len({case.id for case in cases}) == len(cases)
 
 
-def test_relevant_items_are_earlier_in_the_same_event() -> None:
-    cases = load_cases(get_config().news.eval_set)
-    by_id = {case.id: case for case in cases}
-    assert earlier_in_group(by_id["n002"], cases) == ["n001"]
-    assert earlier_in_group(by_id["n001"], cases) == []
+def test_questions_do_not_quote_their_titles() -> None:
+    questions = [c for c in load_cases(get_config().news.eval_set) if c.question]
+    assert len(questions) >= MIN_QUESTIONS
+    for case in questions:
+        title = case.title.lower().split()
+        trigrams = {" ".join(title[i : i + 3]) for i in range(len(title) - 2)}
+        assert not any(t in (case.question or "").lower() for t in trigrams), case.id
 
 
 def test_chunks_share_the_overlap() -> None:

@@ -2,6 +2,7 @@
 
 import statistics
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import mlflow
@@ -14,7 +15,7 @@ from openai import OpenAI
 from cryptosignal.config import Config
 from cryptosignal.core.custom_logger import get_custom_logger
 from cryptosignal.core.models import Signal
-from cryptosignal.news.index import file_sha256, index_corpus_hash, search
+from cryptosignal.news.index import Chunk, file_sha256, index_corpus_hash, search
 from cryptosignal.news.llm import (
     Coin,
     Prompt,
@@ -32,6 +33,9 @@ from cryptosignal.train.run import macro_f1
 
 logger = get_custom_logger(__name__)
 
+# Questions may find any item in the corpus.
+END_OF_TIME = datetime.max.replace(tzinfo=UTC)
+
 # Credit for the right direction on the wrong coin; the right coin earns 1.
 WRONG_ASSET_CREDIT = 0.5
 
@@ -43,6 +47,9 @@ class EvalCase(NewsItem):
     signal: Signal
     event_group: str | None
 
+    # Paraphrased retrieval question whose relevant document is this item; never sent to the model.
+    question: str | None = None
+
 
 @dataclass(frozen=True)
 class EvalResult:
@@ -53,17 +60,6 @@ class EvalResult:
 def load_cases(path: Path) -> list[EvalCase]:
     lines = path.read_text(encoding="utf-8").splitlines()
     return [EvalCase.model_validate_json(line) for line in lines if line.strip()]
-
-
-def earlier_in_group(case: EvalCase, cases: list[EvalCase]) -> list[str]:
-    """IDs of earlier items about the same event: the documents retrieval should find."""
-    if case.event_group is None:
-        return []
-    return [
-        other.id
-        for other in cases
-        if other.event_group == case.event_group and other.published_at < case.published_at
-    ]
 
 
 def trade_credit(case: EvalCase, signal: Signal, asset: Coin | None) -> float:
@@ -103,12 +99,25 @@ def latency_quantiles(seconds: list[float]) -> tuple[float, float]:
 
 @dataclass(frozen=True)
 class CaseResult:
-    retrieved: list[str]
+    question_ranking: list[str] | None
     reply: SignalReply
     credit: float
     judge_score: int
     decision: Usage
     judgement: Usage
+
+
+def traced_search(
+    config: Config, name: str, query: str, as_of: datetime, top_k: int
+) -> list[Chunk]:
+    """Search the index inside a retriever span."""
+
+    # Retriever outputs as documents: https://mlflow.org/docs/latest/genai/concepts/span/
+    with mlflow.start_span(name=name, span_type=SpanType.RETRIEVER) as span:
+        span.set_inputs({"query": query, "top_k": top_k})
+        chunks = search(config, query, as_of, top_k)
+        span.set_outputs([Document(page_content=c.text, id=c.doc_id).to_dict() for c in chunks])
+    return chunks
 
 
 def answer_case(
@@ -125,13 +134,8 @@ def answer_case(
     # Manual spans: https://mlflow.org/docs/latest/genai/tracing/app-instrumentation/manual-tracing/
     with mlflow.start_span(name=case.id, span_type=SpanType.CHAIN) as root:
         root.set_inputs({"published_at": published_at, "title": case.title, "text": case.text})
-
-        # Retriever outputs as documents: https://mlflow.org/docs/latest/genai/concepts/span/
-        with mlflow.start_span(name="search", span_type=SpanType.RETRIEVER) as span:
-            query = f"{case.title}. {case.text}"
-            span.set_inputs({"query": query, "top_k": top_k})
-            chunks = search(config, query, case.published_at, top_k)
-            span.set_outputs([Document(page_content=c.text, id=c.doc_id).to_dict() for c in chunks])
+        query = f"{case.title}. {case.text}"
+        chunks = traced_search(config, "search", query, case.published_at, top_k)
         context = format_news(chunks)
         values = {
             "published_at": published_at,
@@ -144,6 +148,12 @@ def answer_case(
         with mlflow.start_span(name="judge", span_type=SpanType.EVALUATOR):
             score, judgement = judge(config, client, judge_prompt, given, reply.reason)
         root.set_outputs(reply.model_dump(mode="json"))
+
+        # Questions search the whole corpus; only their ranking is scored.
+        question_ranking = None
+        if case.question and top_k:
+            found = traced_search(config, "question_search", case.question, END_OF_TIME, top_k)
+            question_ranking = [c.doc_id for c in found]
     credit = trade_credit(case, reply.signal, reply.asset)
 
     # Feedback on a trace: https://mlflow.org/docs/latest/genai/assessments/feedback/
@@ -158,7 +168,7 @@ def answer_case(
         f"credit {credit}, judge {score}"
     )
     return CaseResult(
-        retrieved=[c.doc_id for c in chunks],
+        question_ranking=question_ranking,
         reply=reply,
         credit=credit,
         judge_score=score,
@@ -210,13 +220,14 @@ def evaluate(config: Config, top_k: int) -> EvalResult:
             "calls": float(len(calls)),
         }
 
-        # Retrieval metrics use only items with an earlier item about the same event.
-        relevant = [earlier_in_group(case, cases) for case in cases]
-        retrieval = [(r.retrieved, ids) for r, ids in zip(results, relevant, strict=True) if ids]
-        if top_k and retrieval:
-            ranked, wanted = map(list, zip(*retrieval, strict=True))
-            metrics["hit_rate_at_k"] = hit_rate(ranked, wanted)
-            metrics["mrr"] = mean_reciprocal_rank(ranked, wanted)
+        # Each question has one relevant document: the item it was written for.
+        asked = [(r.question_ranking, [c.id]) for r, c in zip(results, cases, strict=True)]
+        retrieval = [(ranking, wanted) for ranking, wanted in asked if ranking is not None]
+        if retrieval:
+            rankings = [ranking for ranking, _ in retrieval]
+            relevant = [wanted for _, wanted in retrieval]
+            metrics["hit_rate_at_k"] = hit_rate(rankings, relevant)
+            metrics["mrr"] = mean_reciprocal_rank(rankings, relevant)
 
         lineage = resolve_lineage(config, "HEAD")
 
