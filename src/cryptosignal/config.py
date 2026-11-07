@@ -1,12 +1,21 @@
 """Central typed settings: class defaults < config.yaml < .env < environment < constructor."""
 
+import os
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -125,6 +134,48 @@ class TrainConfig(ConfigModel):
     reproduce_tolerance: float = Field(ge=0)
 
 
+class NewsConfig(ConfigModel):
+    rss_url: str
+    corpus: ProjectPath
+    eval_set: ProjectPath
+    rss_directory: ProjectPath
+    chunk_size: int = Field(ge=1)
+    chunk_overlap: int = Field(ge=0)
+    embedding_model: str
+    embedding_dimensions: int = Field(ge=1)
+    top_k: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _check_overlap(self) -> "NewsConfig":
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("chunk_overlap must be smaller than chunk_size")
+        return self
+
+
+class ReasoningEffort(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class LlmConfig(ConfigModel):
+    base_url: str
+    model: str
+    api_key: SecretStr = Field(
+        default_factory=lambda: SecretStr(os.environ.get("GROQ_API_KEY", ""))
+    )
+    temperature: float = Field(ge=0, le=2)
+    max_completion_tokens: int = Field(ge=1)
+
+    # Reasoning tokens are billed as output: https://console.groq.com/docs/reasoning
+    reasoning_effort: ReasoningEffort
+    signal_prompt: ProjectPath
+    judge_prompt: ProjectPath
+    input_price_per_million: float = Field(ge=0)
+    output_price_per_million: float = Field(ge=0)
+    experiment: str
+
+
 class Config(BaseSettings):
     # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
     model_config = SettingsConfigDict(
@@ -144,6 +195,8 @@ class Config(BaseSettings):
     labels: LabelConfig
     split: SplitConfig
     train: TrainConfig
+    news: NewsConfig
+    llm: LlmConfig
 
     @classmethod
     def settings_customise_sources(

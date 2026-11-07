@@ -18,6 +18,7 @@ dependencies = [
 [project.scripts]
 crypto-ingest = "cryptosignal.ingest.cli:ingest"
 crypto-train = "cryptosignal.train.cli:train"
+crypto-news = "cryptosignal.news.cli:news"
 
 [build-system]
 requires = ["hatchling"]
@@ -34,6 +35,11 @@ data = [
     "boto3>=1.43.117",
     "dvc==3.67.1",
     "dvc-s3==3.3.0",
+]
+rag = [
+    "openai>=3.68.0",
+    "pgvector>=0.5.1",
+    "sentence-transformers>=6.3.0",
 ]
 test = [
     "pre-commit>=4.7.0",
