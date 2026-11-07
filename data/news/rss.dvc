@@ -1,0 +1,6 @@
+outs:
+- md5: 2fe7ac99b4356415d82fc160f619fc2f.dir
+  size: 12530
+  nfiles: 1
+  hash: md5
+  path: rss

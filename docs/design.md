@@ -332,7 +332,7 @@ Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its m
 
 Daily batches make data easy to check and repeat; a batch for three coins takes about 10 seconds. Training starts manually and takes about 30 seconds on CPU. Workers poll each minute and use live closed candles, so they do not wait for the daily data pipeline.
 
-The LLM runs on the Groq API rather than locally. An API needs no GPU and gives a fast hosted model, but costs money per token, sends the prompt and news to a third party, and can change the model behind a name. Self-hosting with vLLM on the owner's RTX 5050 (8 GB) would keep data local and cost only electricity, but limits the model to about 1–3 billion parameters with 4-bit quantization and needs GPU setup. The corpus is public news, so privacy does not decide it. Measured on 100 decision calls per run: p50 0.31–0.35 s and p95 0.69–0.82 s for top-k 0 to 5, well inside the minute between worker decisions.
+The LLM runs on the Groq API rather than locally. An API needs no GPU and gives a fast hosted model, but costs money per token, sends the prompt and news to a third party, and can change the model behind a name. Self-hosting with vLLM on the owner's RTX 5050 (8 GB) would keep data local and cost only electricity, but limits the model to about 1–3 billion parameters with 4-bit quantization and needs GPU setup. The corpus is public news, so privacy does not decide it. Measured on 100 decision calls per run: p50 0.29–0.37 s and p95 0.53–0.84 s for top-k 0 to 5, well inside the minute between worker decisions.
 
 Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Check section 4 speed targets in Stage 4. Keep the last processed candle in memory; a restart can revisit it.
 
@@ -391,7 +391,7 @@ Local use has no AWS bill. The cloud example uses Ireland, 730 hours/month, On-D
 
 Budget USD 950–1,100/month, including a small reserve. LLM fees, tax, support, and large transfers are extra. Four IPv4 addresses serve two NAT gateways and the ALB.
 
-LLM cost is measured per evaluation run from the tokens Groq reports, at USD 0.17 per million input and USD 0.36 per million output tokens for `openai/gpt-oss-20b`; reasoning tokens are billed as output. Measured: USD 0.0204 per 100-item run without retrieval and USD 0.0254 at top-k 3, which is about USD 0.00013 per call or USD 0.00025 per news item with its judge call. Embeddings run on the local CPU.
+LLM cost is measured per evaluation run from the tokens Groq reports, at USD 0.17 per million input and USD 0.36 per million output tokens for `openai/gpt-oss-20b`; reasoning tokens are billed as output. Measured: USD 0.0203 per 100-item run without retrieval and USD 0.0254 at top-k 3, which is about USD 0.00013 per call or USD 0.00025 per news item with its judge call. Embeddings run on the local CPU.
 
 MLflow, Phoenix, Pushgateway, ntfy, and apps share these nodes. MWAA has its own database; RDS serves other data. Unused managed alternatives cost zero in this estimate. Local API/LLM fees still apply.
 
@@ -462,10 +462,10 @@ Stage 3 news strategy: the index has 100 documents as 100 chunks. Each run answe
 
 | top-k | Hit rate@k | MRR | Macro-F1 | Trade score | Judge | Tokens in / out | Cost, USD | p50 / p95, s | Run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 (LLM only) | – | – | 0.703 | 0.855 | 0.530 | 72,628 / 22,502 | 0.0204 | 0.310 / 0.761 | `be34d9da2c554e7581e041e8c0468f07` |
-| 1 | 0.595 | 0.595 | 0.736 | 0.865 | 0.670 | 81,804 / 23,370 | 0.0223 | 0.337 / 0.692 | `65fc7e43677b49fc81d076e913a73ff7` |
-| 3 | 0.833 | 0.694 | **0.803** | **0.890** | **0.770** | 100,910 / 22,832 | 0.0254 | 0.346 / 0.821 | `6245b5f1755a4d0e95a31afe709368d0` |
-| 5 | 0.905 | 0.711 | 0.697 | 0.855 | 0.720 | 119,593 / 23,246 | 0.0287 | 0.329 / 0.725 | `3effc26b92154fa7a83c6cbdf6b62d83` |
+| 0 (LLM only) | – | – | 0.703 | 0.850 | 0.550 | 72,583 / 22,085 | 0.0203 | 0.305 / 0.687 | `859fe4eee14b42bba549b67b6c7c865b` |
+| 1 | 0.619 | 0.619 | 0.727 | 0.865 | 0.630 | 81,758 / 23,050 | 0.0222 | 0.352 / 0.749 | `de3b16614b7343ccb9ee31c0a57c5410` |
+| 3 | 0.833 | 0.706 | **0.803** | **0.890** | **0.740** | 100,894 / 22,966 | 0.0254 | 0.368 / 0.841 | `baf8e6df46d7496a87f5203b3489e4c6` |
+| 5 | 0.905 | 0.723 | 0.690 | 0.855 | 0.730 | 119,588 / 23,550 | 0.0288 | 0.289 / 0.528 | `b173ee8eb41548dfa638dd9cf50a302d` |
 
 Top-k 3 gives the best macro-F1, trade score, and judge score and is the configured default; top-k 5 retrieves more relevant items but adds unrelated ones that pull the decision off. The LLM macro-F1 of 0.70–0.80 is on editorial news labels and is not comparable with the 0.28–0.33 of the Stage 2 models on price-based labels; it shows the component works, not that it trades profitably. With 25 directional cases, the gaps between runs are a few answers each.
 

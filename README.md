@@ -28,6 +28,8 @@ Set a local MinIO password in `.env` before `make infra-up`.
 | Run the daily pipeline | `make etl-run DAY=2026-10-30` | [etl](src/cryptosignal/etl/README.md) |
 | Train and register | `make train ALIAS=champion` | [train](src/cryptosignal/train/README.md) |
 | Reproduce a run | `make reproduce RUN=<run_id>` | [train](src/cryptosignal/train/README.md) |
+| Rebuild the news index | `make news-index` | [news](src/cryptosignal/news/README.md) |
+| Evaluate the LLM strategy | `make news-eval TOP_K=3` | [news](src/cryptosignal/news/README.md) |
 | Lint and test | `make lint` and `uv run --locked --group test python -m pytest -q` | Pre-commit and CI run `make lint` |
 
 ## Configuration
@@ -49,3 +51,6 @@ uv run src/cryptosignal/config.py
 | Quality gate present | `BREAK=true` fails `quality_check` ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
 | Experiments tracked | Every MLflow run has parameters, metrics, `dvc_data_hash`, and `git_commit` ([train](src/cryptosignal/train/README.md)) | Stage 2 | Done |
 | Model registered with lineage | `signal-classifier@champion` tagged with both, reproduced by `make reproduce` ([train](src/cryptosignal/train/README.md#registered-model)) | Stage 2 | Done |
+| LLM component evaluated | 100 labeled news items and 42 retrieval questions; top-k 0/1/3/5 runs with hit rate, MRR, macro-F1, and judge score, one trace per case ([news](src/cryptosignal/news/README.md#results)) | Stage 3 | Done |
+| Prompts versioned | `prompts/*.md` SHA-256 on every LLM run ([news](src/cryptosignal/news/README.md)) | Stage 3 | Done |
+| Cost and latency recorded | Tokens, USD cost, p50 and p95 per run; USD 0.025 and p95 0.84 s at top-k 3 ([news](src/cryptosignal/news/README.md#results)) | Stage 3 | Done |

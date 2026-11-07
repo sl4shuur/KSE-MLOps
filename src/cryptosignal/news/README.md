@@ -18,11 +18,13 @@ Chunk size, overlap, the embedding model, and top-k are in the `news` section of
 | Labeled news | `data/news/eval.jsonl` (in Git) | Corpus and evaluation set: 100 real news items from January 2024 to December 2026 |
 | CoinDesk RSS snapshots | `data/news/rss/*.jsonl` (DVC) | Title and summary only, saved by `make news-collect` |
 
-Each labeled line has the news fields `id`, `title`, `text`, `url`, `published_at`, and `collected_at`, and the reference `asset`, `signal`, and `event_group`. The model sees only the title, the text, and the publication time; the labels and the URL never reach it. Titles and texts are short paraphrases of real publications, mostly CoinDesk and The Block, with the source URL kept.
+Each labeled line has the news fields `id`, `title`, `text`, `url`, `published_at`, and `collected_at`, the reference `asset`, `signal`, and `event_group`, and an optional retrieval `question`. The model sees only the title, the text, and the publication time; the labels, the question, and the URL never reach it. Titles and texts are short paraphrases of real publications, mostly CoinDesk and The Block, with the source URL kept.
 
 The labels are editorial: 13 `LONG`, 12 `SHORT`, and 75 `NONE`, with BTC, ETH, or SOL as the asset of every directional case. They describe the likely direction of the news, not a measured price move. A model that always answers `NONE` already gets 75% accuracy, so runs report macro-F1 of the direction and a trade score: 1 for the right direction on the right coin, 0.5 for the right direction on another coin, 0 for a wrong direction; for a `NONE` label only the direction counts.
 
-Retrieval searches the same file for items published strictly before the current one. Its relevant documents are earlier items with the same `event_group` (for example, the SEC denial after the fake ETF post), so hit rate and MRR use only the cases that have one.
+For the decision, retrieval adds context: the items published strictly before the current one that are nearest to it. Hit rate and MRR are measured separately on 42 retrieval questions: each asks for one item by its properties, not its name or title, searches the whole corpus, and has that item as its only relevant document. Claude drafted the questions (I had reviewed them); a test checks that no question repeats three consecutive words of its title.
+
+Hit rate and MRR stay below 1.0 (see Results), so the questions do not saturate the metrics.
 
 > [!WARNING]
 > `collected_at` equals `published_at` by convention, and some articles appeared after the market had moved. The set is curated for smoke tests, not sampled at random, so its scores do not predict trading results.
@@ -53,5 +55,16 @@ Every case is also an MLflow trace linked to the run (experiment `news-signal`, 
 
 ## Results
 
+`make news-index` indexed 100 documents as 100 chunks: every item is shorter than one 120-word chunk. Each run below has 100 cases and 200 Groq calls (decision and judge), with everything except top-k fixed; latency is over the 100 decision calls.
+
+| top-k | Hit rate@k | MRR | Macro-F1 | Trade score | Judge | Tokens in / out | Cost, USD | p50 / p95, s | Run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 (LLM only) | – | – | 0.703 | 0.850 | 0.550 | 72,583 / 22,085 | 0.0203 | 0.305 / 0.687 | `859fe4eee14b42bba549b67b6c7c865b` |
+| 1 | 0.619 | 0.619 | 0.727 | 0.865 | 0.630 | 81,758 / 23,050 | 0.0222 | 0.352 / 0.749 | `de3b16614b7343ccb9ee31c0a57c5410` |
+| 3 | 0.833 | 0.706 | **0.803** | **0.890** | **0.740** | 100,894 / 22,966 | 0.0254 | 0.368 / 0.841 | `baf8e6df46d7496a87f5203b3489e4c6` |
+| 5 | 0.905 | 0.723 | 0.690 | 0.855 | 0.730 | 119,588 / 23,550 | 0.0288 | 0.289 / 0.528 | `b173ee8eb41548dfa638dd9cf50a302d` |
+
+Retrieval improves with k as expected. The decision is best at top-k 3, which is the configured default: one or three earlier items help the model see corrections and follow-ups, while five add unrelated items that pull it off (n062 flips to LONG). Each extra chunk adds about 9,000 input tokens per run, so cost grows with k while latency barely changes. With 25 directional cases, one changed answer moves macro-F1 by a few hundredths, so the gaps between runs are small evidence, not a ranking. An earlier sweep with the same prompt, before six questions were reworded, gave macro-F1 within 0.009 and judge scores within 0.04 of these runs, which is the run-to-run noise at temperature 0. Some catalysts are missed at every k (n013, n014, n092–n094), and n022 is always LONG against a SHORT label.
+
 > [!NOTE]
-> Pending: the index count and the top-k sweep (0, 1, 3, 5) will be added after the runs are logged.
+> The LLM-only judge score is lower: without retrieved news the judge has less text to check the reason against, so more reasons count as unsupported. The judge has not been checked against hand labels; its spans in the MLflow traces show each verdict.
