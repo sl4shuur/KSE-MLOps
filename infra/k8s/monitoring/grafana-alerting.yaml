@@ -13,12 +13,30 @@ contactPoints:
           addresses: $ALERT_EMAIL
           singleEmail: true
 
+  # Stretch goal: the drift alert also calls the ML service, which rolls the alias back.
+  # https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/
+  - orgId: 1
+    name: rollback-webhook
+    receivers:
+      - uid: rollback-webhook
+        type: webhook
+        settings:
+          url: http://ml-service/alerts/rollback
+          httpMethod: POST
+
+# The rollback route continues, so the owner also gets the email.
 policies:
   - orgId: 1
     receiver: owner-email
     group_by: ["alertname", "model_version"]
     group_wait: 30s
     repeat_interval: 4h
+    routes:
+      - receiver: rollback-webhook
+        object_matchers:
+          - ["action", "=", "rollback"]
+        continue: true
+      - receiver: owner-email
 
 groups:
   - orgId: 1
@@ -28,7 +46,7 @@ groups:
     interval: 1m
     rules:
       - uid: input-drift
-        title: Input drift on a served feature
+        title: Input drift on relative_volume
         condition: B
         data:
           - refId: A
@@ -39,7 +57,8 @@ groups:
             model:
               refId: A
               instant: true
-              expr: max by (model_version, feature) (drift_feature_score)
+              # Scale-free feature: market regimes barely move it, a broken volume feed does.
+              expr: max by (model_version, feature) (drift_feature_score{feature="relative_volume"})
           - refId: B
             datasourceUid: __expr__
             model:
@@ -49,11 +68,13 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    # DRIFT_THRESHOLD: see design 6.6 for why this value.
-                    params: [0.1]
+                    # Clean days scored 0.04-0.19, a x2 shift in 30% of rows 0.20-0.26; design 6.6.
+                    params: [0.2]
         noDataState: OK
         execErrState: Alerting
         for: 0s
+        labels:
+          action: rollback
         annotations:
           summary: "Feature {{ $labels.feature }} drifted for model version {{ $labels.model_version }}"
           description: "Drift score {{ $values.A }} is above the threshold; check the Grafana drift dashboard and the replayed window."
@@ -84,7 +105,8 @@ groups:
                     params: [900]
         noDataState: Alerting
         execErrState: Alerting
-        for: 0s
+        # A fresh cluster has no pushed metrics until the first run, at most 5 minutes later.
+        for: 5m
         annotations:
           summary: "The drift job has not finished for {{ $values.A }} seconds"
 
