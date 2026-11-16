@@ -175,6 +175,24 @@ class LlmConfig(ConfigModel):
     experiment: str
 
 
+class ServeConfig(ConfigModel):
+    model_alias: str
+    # Alias the stretch rollback moves `model_alias` back to.
+    rollback_alias: str
+    # The feature setup the served model must have been trained with.
+    strategy: StrategyName
+    load_retry_seconds: float = Field(gt=0)
+
+
+class MonitorConfig(ConfigModel):
+    window_minutes: int = Field(ge=1)
+    reference_rows: int = Field(ge=1)
+    # Macro-F1 needs this many matured labels in the window.
+    min_labels: int = Field(ge=1)
+    pushgateway_url: str
+    experiment: str
+
+
 class Config(BaseSettings):
     # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
     model_config = SettingsConfigDict(
@@ -196,6 +214,8 @@ class Config(BaseSettings):
     train: TrainConfig
     news: NewsConfig
     llm: LlmConfig
+    serve: ServeConfig
+    monitor: MonitorConfig
 
     @classmethod
     def settings_customise_sources(

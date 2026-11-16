@@ -61,3 +61,17 @@ llm:
   input_price_per_million: 0.17
   output_price_per_million: 0.36
   experiment: news-signal
+
+serve:
+  model_alias: champion
+  rollback_alias: previous
+  strategy: logistic_regression
+  load_retry_seconds: 10
+
+# Drift job: compares the last window of served requests with the model's training reference.
+monitor:
+  window_minutes: 10
+  reference_rows: 5000
+  min_labels: 100
+  pushgateway_url: http://127.0.0.1:9091
+  experiment: drift-monitoring

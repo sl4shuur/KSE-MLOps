@@ -40,6 +40,16 @@ rag = [
     "openai>=3.68.0",
     "pgvector>=0.5.1",
     "sentence-transformers>=6.3.0",
+    "torch>=2.15.0",
+]
+monitor = [
+    "evidently>=0.7.23",
+    "prometheus-client>=0.27.0",
+]
+serve = [
+    "fastapi>=0.129.0",
+    "prometheus-client>=0.27.0",
+    "uvicorn>=0.30.0",
 ]
 test = [
     "pre-commit>=4.7.0",
@@ -50,6 +60,16 @@ train = [
     "mlflow==3.16.1",
     "scikit-learn>=1.10.0",
 ]
+
+# CPU-only torch: embeddings run on CPU, and the image stays small.
+# https://docs.astral.sh/uv/guides/integration/pytorch/#using-a-pytorch-index
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
 
 [tool.ruff]
 line-length = 100
