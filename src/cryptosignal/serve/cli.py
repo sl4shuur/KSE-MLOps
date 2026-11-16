@@ -15,7 +15,9 @@ from psycopg import sql
 from cryptosignal.cli_common import CONTEXT_SETTINGS
 from cryptosignal.config import Config, get_config
 from cryptosignal.dataset.features import FEATURE_COLUMNS, FEATURE_VERSION
+from cryptosignal.monitor.drift import read_reference
 from cryptosignal.serve.predictions import Features, PredictRequest
+from cryptosignal.serve.registry import alias_version
 from cryptosignal.serve.registry import promote as promote_version
 
 # Seconds a smoke or replay request may take, model inference included.
@@ -111,11 +113,11 @@ def missing_prerequisites(config: Config) -> list[str]:
         if not os.environ.get(name):
             problems.append(f"{name} is empty: fill .env (see .env.example)")
     name, alias = config.train.model_name, config.serve.model_alias
-    try:
-        # https://mlflow.org/docs/latest/api_reference/python_api/mlflow.client.html#mlflow.client.MlflowClient.get_model_version_by_alias
-        MlflowClient(config.train.tracking_uri).get_model_version_by_alias(name, alias)
-    except MlflowException:
+    version = alias_version(MlflowClient(config.train.tracking_uri), name, alias)
+    if version is None:
         problems.append(f"No {name}@{alias}: run `make data-pull` and `make train ALIAS={alias}`")
+    elif read_reference(config.warehouse.url, version).empty:
+        problems.append(f"No drift reference for version {version}: run `make reference`")
     try:
         if count_news_chunks(config) == 0:
             problems.append("The news index is empty: run `make news-index`")

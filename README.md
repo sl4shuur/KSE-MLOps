@@ -38,7 +38,7 @@ Set a local MinIO password in `.env` before `make infra-up`.
 
 ## Cluster
 
-`make up` needs Minikube 1.33.1 and kubectl 1.30, and the stores from the quick start filled (`make train ALIAS=champion`, `make news-index`, and one `make etl-run`); it names whatever is missing. From an empty cluster with cached images it took 326 s to this state:
+`make up` needs Minikube 1.33.1 and kubectl 1.30, and the stores from the quick start filled (`make train ALIAS=champion`, `make reference`, `make news-index`, and one `make etl-run`); it names whatever is missing. On a fresh clone, after `make setup` and with those stores filled, it took 354 s from no Minikube cluster to a smoke answer, with Docker layers already cached; the first image build also downloads the Python dependencies. The cluster then looks like this:
 
 ```text
 $ kubectl --namespace cryptosignal get pods,svc
@@ -89,4 +89,4 @@ uv run src/cryptosignal/config.py
 | Services deployed with health contracts | Both ready on Minikube; with `CSS_SERVE__MODEL_ALIAS=missing` the pod stays `0/1` and `/health/ready` returns 503 ([design 7.3](docs/design.md#73-performance-benchmarks)) | Stage 4 | Done |
 | Monitoring scheduled | `drift-monitor` CronJob every 5 minutes, Pushgateway, Prometheus, Grafana dashboard ([monitor](src/cryptosignal/monitor/README.md)) | Stage 4 | Done; dashboard shown at the defense |
 | Drift signal reaches a human | `relative_volume` × 2 in 30% of rows scored 0.241 > 0.2 and the Grafana alert email reached the owner's inbox ([design 6.6](docs/design.md#66-monitoring-and-alarms)) | Stage 4 | Done |
-| One command brings the system up | `make up`: 326 s from an empty cluster to all pods ready and a smoke answer | Stage 4 | Done |
+| One command brings the system up | `make up` on a fresh clone: 354 s from no cluster to all pods ready and a smoke answer | Stage 4 | Done |

@@ -62,7 +62,7 @@ NAMESPACE := cryptosignal
 KUBE := kubectl --namespace $(NAMESPACE)
 # Images are tagged with the commit; uncommitted changes are marked so a tag never lies.
 TAG := $(shell git rev-parse --short HEAD)$(shell test -z "$$(git status --porcelain)" || echo -dirty)
-SERVE := uv run --env-file .env --locked --group data --group train --group serve crypto-serve
+SERVE := uv run --env-file .env --locked --group data --group train --group serve --group monitor crypto-serve
 STORES := docker compose -f compose.yaml -f compose.minikube.yaml
 STORE_IP = docker inspect -f '{{(index .NetworkSettings.Networks "minikube").IPAddress}}'
 
@@ -105,8 +105,8 @@ deploy: images
 		--dry-run=client -o yaml | kubectl apply -f -
 	kubectl kustomize infra/k8s \
 		| sed -e "s/IMAGE_TAG/$(TAG)/g" \
-			-e "s/POSTGRES_IP/$$($(STORE_IP) kse-mlops-postgres-1)/" \
-			-e "s/MINIO_IP/$$($(STORE_IP) kse-mlops-minio-1)/" \
+			-e "s/POSTGRES_IP/$$($(STORE_IP) $$($(STORES) ps -q postgres))/" \
+			-e "s/MINIO_IP/$$($(STORE_IP) $$($(STORES) ps -q minio))/" \
 		| kubectl apply -f -
 	$(KUBE) rollout status deployment --timeout=300s
 

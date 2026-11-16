@@ -348,7 +348,7 @@ The LLM runs on the Groq API rather than locally. An API needs no GPU and gives 
 
 Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Keep the last processed candle in memory; a restart can revisit it.
 
-Measured in Minikube on 2026-12-16 (section 7.3): the ML service answers `/predict` in p50 18 ms and p95 31 ms over two replayed days, far inside the 500 ms budget; the LLM service answers `/decide`, retrieval and the Groq call included, in p50 0.96 s and p95 1.34 s over 12 calls, inside the 60 s budget. `make up` brings the whole system up from an empty cluster in 326 s.
+Measured in Minikube on 2026-12-16 (section 7.3): the ML service answers `/predict` in p50 18 ms and p95 31 ms over two replayed days, far inside the 500 ms budget; the LLM service answers `/decide`, retrieval and the Groq call included, in p50 0.96 s and p95 1.34 s over 12 calls, inside the 60 s budget. `make up` brings the whole system up on a fresh clone, from no cluster, in 354 s.
 
 ## 6.4 Security
 
@@ -496,7 +496,7 @@ Measured on 2026-12-16 on the owner's laptop (Minikube 1.33.1, Kubernetes 1.30.0
 
 | Measure | Result |
 | --- | --- |
-| `make up` from an empty cluster, images cached | 326 s to all pods ready and a smoke answer |
+| `make up` on a fresh clone with no cluster, Docker layers cached | 354 s to all pods ready and a smoke answer |
 | ML `/predict` latency over two replayed days | p50 18 ms, p95 31 ms |
 | LLM `/decide` latency over 12 calls, retrieval and Groq included | p50 0.96 s, p95 1.34 s |
 | Missing alias (`CSS_SERVE__MODEL_ALIAS=missing`) | New pod stays `0/1`, `/health/ready` returns 503 with the registry error; the old pod keeps serving |
