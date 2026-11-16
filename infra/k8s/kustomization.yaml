@@ -1,0 +1,21 @@
+# Applied by `make deploy` after IMAGE_TAG and store addresses are substituted.
+# Kustomize sets the namespace and generates ConfigMaps whose name changes with their content,
+# so a changed file rolls the Deployment: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+namespace: cryptosignal
+resources:
+  - namespace.yaml
+  - stores.yaml
+  - mlflow.yaml
+  - ml-service.yaml
+  - news-service.yaml
+  - monitoring.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - monitoring/prometheus.yml
+  - name: grafana-provisioning
+    files:
+      - monitoring/grafana-datasources.yaml
+      - monitoring/grafana-dashboards.yaml
+      - monitoring/grafana-alerting.yaml
+      - monitoring/dashboard.json

@@ -1,0 +1,19 @@
+# Attach Postgres and MinIO to Minikube's Docker network so cluster pods can reach them.
+# Docker Desktop runs containers in a VM, so host ports on the Minikube gateway are not reachable from pods:
+# https://minikube.sigs.k8s.io/docs/handbook/host-access/
+# External networks are created outside Compose; listing `default` keeps the existing links:
+# https://docs.docker.com/reference/compose-file/networks/
+services:
+  postgres:
+    networks:
+      - default
+      - minikube
+
+  minio:
+    networks:
+      - default
+      - minikube
+
+networks:
+  minikube:
+    external: true

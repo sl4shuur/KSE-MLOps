@@ -1,0 +1,71 @@
+# ML service: loads signal-classifier@champion from the in-cluster registry at start-up.
+# Deployment: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ml-service
+  template:
+    metadata:
+      labels:
+        app: ml-service
+    spec:
+      containers:
+        - name: ml-service
+          image: cryptosignal-ml:IMAGE_TAG
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            # Only addresses differ from config.yaml; nested settings use CSS_ and `__`.
+            - name: CSS_TRAIN__TRACKING_URI
+              value: http://mlflow:5000
+            - name: CSS_WAREHOUSE__URL
+              value: postgresql://mlflow@postgres/warehouse
+            - name: MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD
+              value: "false"
+
+          # The repository's config.yaml, mounted over the copy in the image:
+          # https://kubernetes.io/docs/concepts/configuration/configmap/
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+
+          # Ready only once the model is loaded: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 384Mi
+              cpu: 100m
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: cryptosignal-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-service
+spec:
+  selector:
+    app: ml-service
+  ports:
+    - port: 80
+      targetPort: 8000

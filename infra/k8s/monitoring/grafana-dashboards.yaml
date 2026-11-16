@@ -1,0 +1,7 @@
+# Dashboard provider: https://grafana.com/docs/grafana/latest/administration/provisioning/#dashboards
+apiVersion: 1
+providers:
+  - name: cryptosignal
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -11,6 +11,8 @@ SERVER = [
     "mlflow", "server",
     "--host", "0.0.0.0",
     "--port", "5000",
+    # One worker fits a 4 GB Minikube; the default starts several (Lab 4 notes).
+    "--workers", "1",
     "--backend-store-uri", "postgresql://mlflow@postgres/mlflow",
     "--serve-artifacts",
     "--artifacts-destination", "s3://mlflow",

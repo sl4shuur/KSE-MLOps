@@ -1,0 +1,17 @@
+# Scrape config: https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: ml-service
+    static_configs:
+      - targets: ["ml-service:80"]
+  - job_name: news-service
+    static_configs:
+      - targets: ["news-service:80"]
+
+  # Keep the labels the drift job pushed: https://github.com/prometheus/pushgateway#about-the-job-and-instance-labels
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]

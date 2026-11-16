@@ -1,0 +1,229 @@
+# Monitoring: the drift CronJob pushes to the Pushgateway, Prometheus scrapes it and both services,
+# Grafana shows the dashboard and evaluates the alert rules.
+# Deployment: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pushgateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pushgateway
+  template:
+    metadata:
+      labels:
+        app: pushgateway
+    spec:
+      containers:
+        # https://github.com/prometheus/pushgateway#run-it
+        - name: pushgateway
+          image: prom/pushgateway:v1.11.5
+          ports:
+            - containerPort: 9091
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9091
+          resources:
+            requests:
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pushgateway
+spec:
+  selector:
+    app: pushgateway
+  ports:
+    - port: 9091
+      targetPort: 9091
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+          # Health endpoints: https://prometheus.io/docs/prometheus/latest/management_api/
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+          resources:
+            requests:
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.3.3
+          ports:
+            - containerPort: 3000
+
+          # Settings as GF_<SECTION>_<KEY>: https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/
+          # SMTP for the email contact point: https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/configure-email/
+          env:
+            - name: GF_SMTP_ENABLED
+              value: "true"
+            - name: GF_SMTP_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: SMTP_HOST
+            - name: GF_SMTP_USER
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: SMTP_USER
+            - name: GF_SMTP_FROM_ADDRESS
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: SMTP_USER
+            - name: GF_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: SMTP_PASSWORD
+            - name: ALERT_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: ALERT_EMAIL
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cryptosignal-secrets
+                  key: GRAFANA_ADMIN_PASSWORD
+          volumeMounts:
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+              subPath: grafana-datasources.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: grafana-dashboards.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/alerting/alerting.yaml
+              subPath: grafana-alerting.yaml
+            - name: provisioning
+              mountPath: /var/lib/grafana/dashboards/cryptosignal.json
+              subPath: dashboard.json
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+          resources:
+            requests:
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector:
+    app: grafana
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+# CronJob: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: drift-monitor
+spec:
+  schedule: "*/5 * * * *"
+  # A slow run is skipped, not stacked; the stale-monitoring alert notices missed runs.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: drift-monitor
+              image: cryptosignal-ml:IMAGE_TAG
+              imagePullPolicy: IfNotPresent
+              command: ["crypto-monitor", "drift"]
+              env:
+                - name: CSS_TRAIN__TRACKING_URI
+                  value: http://mlflow:5000
+                - name: CSS_WAREHOUSE__URL
+                  value: postgresql://mlflow@postgres/warehouse
+                - name: CSS_MONITOR__PUSHGATEWAY_URL
+                  value: http://pushgateway:9091
+              volumeMounts:
+                - name: config
+                  mountPath: /app/config.yaml
+                  subPath: config.yaml
+              resources:
+                requests:
+                  memory: 256Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: config
+              configMap:
+                name: cryptosignal-config

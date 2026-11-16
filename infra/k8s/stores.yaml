@@ -1,0 +1,54 @@
+# Postgres and MinIO stay in docker-compose on Minikube's Docker network (compose.minikube.yaml).
+# Services without selectors point at them through hand-made EndpointSlices:
+# https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  ports:
+    - name: postgres
+      protocol: TCP
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: postgres-1
+  labels:
+    kubernetes.io/service-name: postgres
+addressType: IPv4
+ports:
+  - name: postgres
+    protocol: TCP
+    port: 5432
+endpoints:
+  - addresses:
+      - "POSTGRES_IP"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+spec:
+  ports:
+    - name: s3
+      protocol: TCP
+      port: 9000
+      targetPort: 9000
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: minio-1
+  labels:
+    kubernetes.io/service-name: minio
+addressType: IPv4
+ports:
+  - name: s3
+    protocol: TCP
+    port: 9000
+endpoints:
+  - addresses:
+      - "MINIO_IP"

@@ -1,0 +1,8 @@
+# Images copy only pyproject, the lock file, config, prompts, and src: https://docs.docker.com/build/concepts/context/#dockerignore-files
+.venv
+.git
+.dvc/cache
+data
+mlruns
+logs
+**/__pycache__
