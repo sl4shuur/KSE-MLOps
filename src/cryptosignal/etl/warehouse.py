@@ -75,11 +75,11 @@ def replace_interval(
             " AND decision_time >= %s AND decision_time < %s",
             (symbol, FEATURE_VERSION, start, end),
         )
-        _insert_rows(cursor, "candles", candles.loc[:, list(CANDLE_COLUMNS)])
-        _insert_rows(cursor, "features", features.loc[:, list(FEATURE_TABLE_COLUMNS)])
+        insert_rows(cursor, "candles", candles.loc[:, list(CANDLE_COLUMNS)])
+        insert_rows(cursor, "features", features.loc[:, list(FEATURE_TABLE_COLUMNS)])
 
 
-def _insert_rows(cursor: psycopg.Cursor, table: str, frame: pd.DataFrame) -> None:
+def insert_rows(cursor: psycopg.Cursor, table: str, frame: pd.DataFrame) -> None:
     query = sql.SQL("INSERT INTO {table} ({columns}) VALUES ({values})").format(
         table=sql.Identifier(table),
         columns=sql.SQL(", ").join(sql.Identifier(name) for name in frame.columns),
