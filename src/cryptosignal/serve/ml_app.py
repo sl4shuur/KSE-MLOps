@@ -31,6 +31,7 @@ from cryptosignal.serve.predictions import (
     create_predictions_table,
     record_prediction,
 )
+from cryptosignal.serve.registry import roll_back
 from cryptosignal.train.run import INPUT_COLUMNS
 
 logger = get_custom_logger(__name__)
@@ -51,6 +52,20 @@ class Probabilities(BaseModel):
     long: float
     short: float
     none: float
+
+
+class FiredAlert(BaseModel):
+    status: str
+    labels: dict[str, str]
+
+
+class AlertPayload(BaseModel):
+    status: str
+    alerts: list[FiredAlert]
+
+
+class RollbackResult(BaseModel):
+    rolled_back_to: str | None
 
 
 class Prediction(BaseModel):
@@ -96,6 +111,7 @@ def create_app(
     config: Config,
     load: Callable[[], LoadedModel],
     record: Callable[[PredictionRecord], None],
+    roll_back: Callable[[str], str | None],
 ) -> FastAPI:
     slot: LoadSlot[LoadedModel] = LoadSlot()
     app = FastAPI(
@@ -155,6 +171,25 @@ def create_app(
             model_version=model.version,
         )
 
+    # Grafana webhook payload: https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/
+    @app.post("/alerts/rollback")
+    def rollback(payload: AlertPayload) -> RollbackResult:
+        """Stretch goal: a firing drift alert moves the alias back and reloads the model."""
+        alerted = {
+            alert.labels["model_version"]
+            for alert in payload.alerts
+            if alert.status == "firing"
+            and alert.labels.get("action") == "rollback"
+            and "model_version" in alert.labels
+        }
+        moved = {version: roll_back(version) for version in sorted(alerted)}
+        targets = [target for target in moved.values() if target is not None]
+        if targets:
+            # One replica serves, so reloading here is the restart the alias move needs.
+            slot.value = load()
+            logger.warning(f"Rolled back to version {slot.value.version} after a drift alert")
+        return RollbackResult(rolled_back_to=targets[-1] if targets else None)
+
     return app
 
 
@@ -164,6 +199,7 @@ def build_app() -> FastAPI:
         config,
         load=partial(load_for_serving, config),
         record=partial(record_prediction, config.warehouse.url),
+        roll_back=partial(roll_back, config),
     )
 
 

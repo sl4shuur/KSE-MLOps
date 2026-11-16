@@ -16,6 +16,7 @@ from cryptosignal.cli_common import CONTEXT_SETTINGS
 from cryptosignal.config import Config, get_config
 from cryptosignal.dataset.features import FEATURE_COLUMNS, FEATURE_VERSION
 from cryptosignal.serve.predictions import Features, PredictRequest
+from cryptosignal.serve.registry import promote as promote_version
 
 # Seconds a smoke or replay request may take, model inference included.
 REQUEST_TIMEOUT_SECONDS = 30
@@ -149,7 +150,7 @@ def smoke(url: str) -> None:
 @click.option("--url", required=True, help="ML service base URL, e.g. http://ml-service.")
 @click.option("--day", type=click.DateTime(["%Y-%m-%d"]), required=True, help="UTC day to replay.")
 @click.option("--feature", type=click.Choice(FEATURE_COLUMNS), help="Feature to shift.")
-@click.option("--factor", type=float, default=1.5, show_default=True, help="Shift multiplier.")
+@click.option("--factor", type=float, default=2.0, show_default=True, help="Shift multiplier.")
 @click.option("--fraction", type=float, default=0.3, show_default=True, help="Rows shifted.")
 def replay(url: str, day: datetime, feature: str | None, factor: float, fraction: float) -> None:
     config = get_config()
@@ -164,6 +165,22 @@ def replay(url: str, day: datetime, feature: str | None, factor: float, fraction
         time.sleep(REPLAY_INTERVAL_SECONDS)
     shift = f", {feature} x{factor} in {fraction:.0%} of rows" if feature else ""
     click.echo(f"Replayed {len(rows)} rows of {start:%Y-%m-%d}{shift}")
+
+
+@serve.command(
+    help="Point the serving alias at a model version; the old one becomes the rollback alias."
+)
+@click.option("--version", required=True, help="Registered model version to serve.")
+def promote(version: str) -> None:
+    config = get_config()
+    try:
+        old = promote_version(config, version)
+    except MlflowException as error:
+        raise click.ClickException(f"{error}") from error
+    click.echo(
+        f"{config.serve.model_alias} -> version {version}; "
+        f"{config.serve.rollback_alias} -> version {old}"
+    )
 
 
 if __name__ == "__main__":

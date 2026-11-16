@@ -1,4 +1,4 @@
-.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce news-collect news-index news-eval up down cluster images deploy smoke reference replay
+.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce news-collect news-index news-eval up down cluster images deploy smoke reference replay promote
 
 export MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD := false
 # MLflow 3.16 prints an AI-assistant hint on import
@@ -68,7 +68,7 @@ STORE_IP = docker inspect -f '{{(index .NetworkSettings.Networks "minikube").IPA
 
 up:
 	@start=$$(date +%s); \
-	$(MAKE) --no-print-directory cluster images deploy smoke && \
+	$(MAKE) --no-print-directory cluster deploy smoke && \
 	echo "System up in $$(( $$(date +%s) - start )) s"
 
 down:
@@ -81,14 +81,16 @@ cluster:
 	$(STORES) up -d --build --wait
 	$(SERVE) check
 
-# Built inside Minikube, so the cluster needs no registry: https://minikube.sigs.k8s.io/docs/handbook/pushing/
+# Built by the host Docker, then loaded into Minikube, so a build never competes with running pods
+# for the node's memory and the cluster needs no registry: https://minikube.sigs.k8s.io/docs/handbook/pushing/
 images:
-	minikube image build -t cryptosignal-ml:$(TAG) -f infra/serve/Dockerfile .
-	minikube image build -t cryptosignal-news:$(TAG) -f infra/news/Dockerfile .
-	minikube image build -t cryptosignal-mlflow:$(TAG) infra/mlflow
+	docker build -t cryptosignal-ml:$(TAG) -f infra/serve/Dockerfile .
+	docker build -t cryptosignal-news:$(TAG) -f infra/news/Dockerfile .
+	docker build -t cryptosignal-mlflow:$(TAG) infra/mlflow
+	minikube image load cryptosignal-ml:$(TAG) cryptosignal-news:$(TAG) cryptosignal-mlflow:$(TAG)
 
 # The ConfigMap is the repository's config.yaml; the Secret takes its keys from .env.
-deploy:
+deploy: images
 	kubectl create namespace $(NAMESPACE) --dry-run=client -o yaml | kubectl apply -f -
 	$(KUBE) create configmap cryptosignal-config --from-file=config.yaml --dry-run=client -o yaml | kubectl apply -f -
 	set -a && . ./.env && set +a && $(KUBE) create secret generic cryptosignal-secrets \
@@ -111,9 +113,16 @@ deploy:
 smoke:
 	$(KUBE) exec deploy/ml-service -- crypto-serve smoke --url http://ml-service
 
-# Replay one ETL day through the ML service from inside the cluster; SHIFT=volatility shifts 30% of rows.
+# Replay one ETL day through the ML service from inside the cluster; SHIFT=relative_volume doubles it in 30% of rows.
 replay:
 	$(KUBE) exec deploy/ml-service -- crypto-serve replay --url http://ml-service --day $(DAY) $(if $(SHIFT),--feature $(SHIFT))
+
+# Promotion is an alias move plus a restart, never a rebuild: VERSION=3 serves version 3.
+promote:
+	$(SERVE) promote --version $(VERSION)
+	$(MAKE) --no-print-directory reference VERSION=$(VERSION)
+	$(KUBE) rollout restart deployment/ml-service
+	$(KUBE) rollout status deployment/ml-service --timeout=300s
 
 # Drift reference of a model version (default: the served alias), built from its own DVC data.
 reference:
