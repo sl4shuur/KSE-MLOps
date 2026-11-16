@@ -63,9 +63,9 @@ Strategies use market entries; adapters may support other types. Open positions/
 | Failure | No order on invalid/unready inference; unknown order result stops that worker |
 | Repeatability | Save code/data/feature/label versions; repeat batches add 0 duplicate rows |
 | Changes | Public settings come from `config.yaml`; credentials come from `.env` or environment variables |
-| No labels yet | Check drift hourly; check quality only on rows whose `label_end_time` has passed |
-| Alerts | Deliver within 2 minutes after detection while the browser subscription is active |
-| Resources | Training under 30 minutes on CPU; Minikube 4 CPUs/8 GiB; other containers up to 8 GiB; files up to 20 GiB |
+| No labels yet | Check drift every 5 minutes on the last 10 minutes of requests; check quality only on rows whose labels have matured |
+| Alerts | Email the owner within 2 minutes after the drift job reports a crossed threshold |
+| Resources | Training under 30 minutes on CPU; Minikube 4 CPUs/6 GiB; other containers up to 8 GiB; files up to 20 GiB |
 | API budget | USD 10/month for attended LLM experiments, plus any existing subscription |
 
 ## 5.1 Problem statement
@@ -163,9 +163,9 @@ Stage 3: 100 labeled news items, 42 of them with a paraphrased retrieval questio
 
 ## 5.5 Human in the loop
 
-The owner starts training, reviews results, changes the model alias, and restarts the service. After an alert, the owner checks the report within 10 minutes during an attended demo and decides what to do.
+The owner starts training, reviews results, and promotes a model with `make promote VERSION=<n>`: the alias `champion` moves to that version, the old one becomes `previous`, its drift reference is built, and the ML service restarts without a rebuild. Grafana emails every alert to the owner (`ALERT_EMAIL` in `.env`). In the first ten minutes the owner opens the Grafana dashboard, checks which feature and model version drifted and whether the request log and the ETL day behind it look normal, then keeps the model, promotes another version, or retrains. These steps are in the [serve README](../src/cryptosignal/serve/README.md).
 
-Orders are automatic after the owner starts the runner. Ctrl+C stops workers, not exchange orders or positions. Close those in the demo UI. Log a failed worker; keep others running. Retraining, model promotion, and rollback stay manual.
+Orders are automatic after the owner starts the runner. Ctrl+C stops workers, not exchange orders or positions. Close those in the demo UI. Log a failed worker; keep others running. Retraining stays manual. The one automatic action is the Stage 4 stretch goal: the `relative_volume` drift alert moves `champion` back to `previous` once per alerted version. A rollback restores the last known good model but does not remove the input drift; the owner still investigates the data.
 
 ## 6.1 High-level design
 
@@ -184,7 +184,7 @@ flowchart LR
     Demo -->|"Orders, positions, fills, equity"| System
     System -->|"Prompt and retrieved public context"| Provider["Groq or ChatGPT-plan provider"]
     Provider -->|"LLM decision / tool requests"| System
-    System -->|"ntfy desktop alert"| Browser["Owner browser subscription"]
+    System -->|"Grafana alert email"| Inbox["Owner inbox"]
 ```
 
 ### Seven-layer data flow
@@ -228,7 +228,7 @@ flowchart TB
         Reports["Evidently: drift, data quality, matured label quality"]
         Metrics["Pushgateway -> Prometheus -> Grafana"]
         Traces["Phoenix: LLM / retrieval / agent traces"]
-        Alerts["Notifier -> ntfy -> owner review"]
+        Alerts["Grafana alert rules -> email -> owner review"]
         Reports --> Metrics
         Reports --> Alerts
     end
@@ -272,38 +272,50 @@ flowchart LR
     end
 ```
 
-### Deployment draft
+### Deployment (Stage 4)
 
 ```mermaid
 flowchart TB
-    subgraph Local["Local laptop: Docker Compose; Minikube for Stage 4"]
-        Runtime["CLI launcher / TradingRunner\nAWS: EKS-hosted containers"]
-        Airflow["Airflow: market_data DAG\nAWS: MWAA / SageMaker Pipelines alternative"]
-        DB["PostgreSQL + pgvector\nAWS: RDS PostgreSQL; OpenSearch vector alternative"]
-        Objects["MinIO-compatible storage / DVC remote\nAWS: S3"]
-        Tracker["MLflow tracking + registry\nAWS: EKS-hosted MLflow; SageMaker with MLflow alternative"]
-        Services["FastAPI ML + thin LLM services\nAWS: EKS + ECR"]
-        Monitor["Evidently monitoring job\nAWS: EKS CronJob; SageMaker Model Monitor alternative"]
-        Metrics["Prometheus + Grafana + Pushgateway\nAWS: Managed Prometheus + Managed Grafana; Pushgateway on EKS"]
-        Phoenix["Phoenix trace collector\nAWS: EKS-hosted Phoenix"]
-        Ntfy["ntfy notification service\nAWS: EKS-hosted ntfy; SNS delivery alternative"]
-        Runtime --> Services
-        Airflow --> Objects
-        Airflow --> DB
-        Airflow --> Tracker
-        Tracker --> Objects
-        Services --> Tracker
-        Services --> DB
-        Services --> Phoenix
-        Monitor --> DB
-        Monitor --> Metrics
-        Monitor --> Ntfy
+    Owner["Owner: make up, make replay, make promote"] -->|"kubectl exec: replay rows"| ML
+    subgraph Cluster["Minikube 1.33.1, Kubernetes 1.30.0, namespace cryptosignal"]
+        ML["ml-service: Deployment + Service\nimage cryptosignal-ml:<commit>\n/predict, /health/ready, /metrics"]
+        News["news-service: Deployment + Service\nimage cryptosignal-news:<commit>\n/decide, /health/ready, /metrics"]
+        Tracker["mlflow: Deployment + Service\nregistry, alias champion"]
+        Drift["drift-monitor CronJob, every 5 minutes\nEvidently, image cryptosignal-ml:<commit>"]
+        Push["pushgateway"]
+        Prom["prometheus"]
+        Grafana["grafana: dashboard + alert rules\nbuilt-in Alertmanager"]
+        Config["ConfigMap: config.yaml\nSecret: keys from .env"]
+        Stores["Services without selectors:\npostgres, minio"]
+        ML -->|"load models:/signal-classifier@champion"| Tracker
+        ML -->|"request log"| Stores
+        News -->|"pgvector search"| Stores
+        Tracker --> Stores
+        Drift -->|"window + reference"| Stores
+        Drift --> Push
+        Prom -->|"scrape /metrics"| ML
+        Prom --> News
+        Prom --> Push
+        Grafana -->|"query"| Prom
+        Grafana -->|"webhook: rollback"| ML
+        Config -.-> ML
+        Config -.-> News
+        Config -.-> Drift
+        Config -.-> Grafana
     end
-    External["Bybit / Binance APIs, RSS, external LLM provider"] --> Runtime
-    External --> Airflow
-    Services --> External
-    Ntfy --> Browser["Owner browser"]
+    subgraph Compose["Docker Compose on the minikube Docker network"]
+        PG["PostgreSQL + pgvector: mlflow, warehouse"]
+        Minio["MinIO: mlflow, dvc buckets"]
+        Airflow["Airflow: market_data DAG"]
+    end
+    Stores --> PG
+    Stores --> Minio
+    Airflow --> PG
+    News -->|"HTTPS"| Groq["Groq API: openai/gpt-oss-20b"]
+    Grafana -->|"SMTP email"| Inbox["Owner inbox"]
 ```
+
+Images are built by the host Docker from the repository with the tag equal to the short commit (`-dirty` when the tree has uncommitted changes) and loaded with `minikube image load`. PostgreSQL and MinIO stay in Compose, attached to Minikube's Docker network by `compose.minikube.yaml`; the cluster reaches them through Services without selectors and EndpointSlices that `make deploy` fills with their addresses. In AWS terms: EKS for the cluster, ECR for images, RDS and S3 for the stores, Amazon Managed Prometheus and Grafana for monitoring, and SES for the email.
 
 ## 6.2 Infra
 
@@ -314,19 +326,19 @@ flowchart TB
 | Tables/vectors | PostgreSQL + pgvector | RDS PostgreSQL; OpenSearch vector alternative |
 | Workflows | Airflow LocalExecutor | MWAA; SageMaker Pipelines alternative |
 | Tracking/registry | MLflow + PostgreSQL + object files | MLflow on EKS; managed SageMaker MLflow alternative |
-| Image registry | Local / Minikube | ECR |
+| Image registry | Host Docker, loaded into Minikube | ECR |
 | ML and LLM APIs | FastAPI on Minikube | EKS |
 | Drift checks | Evidently scheduled job | EKS CronJob; SageMaker Model Monitor alternative |
 | Metrics | Prometheus, Grafana, Pushgateway | Managed Prometheus/Grafana; Pushgateway on EKS |
 | Traces | Phoenix | Phoenix on EKS |
-| Alerts | ntfy through `Notifier` | ntfy on EKS; SNS alternative |
+| Alerts | Grafana alerting, email over SMTP | Managed Grafana alerting; SES or SNS delivery |
 | LLM | External Groq or ChatGPT plan | Same provider; Bedrock alternative |
 
 The current `compose.yaml` defines PostgreSQL 16.11, MinIO-compatible `pgsty/silo:RELEASE.2026-09-16T00-00-00Z`, and MLflow 3.16.1. MLflow uses PostgreSQL for metadata and proxies artifacts to the `mlflow` bucket. DVC 3.67.1 with dvc-s3 3.3.0 uses the `dvc` bucket through the committed remote config. Named volumes keep both stores. Dockerfiles, the MLflow start script, and the PostgreSQL init script are in `infra/`.
 
-Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its metadata in an `airflow` database. A PostgreSQL init script creates the `airflow` and `warehouse` databases on the same server when the volume is new, and MLflow creates the `mlflow` and `dvc` buckets at startup, so no one-shot containers remain. The `market_data` DAG runs `extract -> validate -> transform -> load -> quality_check` once per UTC day, keyed on the run's data interval. `load` deletes and inserts the day in one transaction in the `candles` and `features` tables; `features` is keyed by coin, strategy, `feature_version`, and decision time. A clean clone retrieves the data with `make data-pull`; this was checked on 2026-12-12. In Stage 4, ML, thin LLM, and MLflow services run in Minikube; LLM inference stays outside it.
+Compose also runs Airflow 3.3.1 (`airflow standalone`, LocalExecutor) with its metadata in an `airflow` database. A PostgreSQL init script creates the `airflow` and `warehouse` databases on the same server when the volume is new, and MLflow creates the `mlflow` and `dvc` buckets at startup, so no one-shot containers remain. The `market_data` DAG runs `extract -> validate -> transform -> load -> quality_check` once per UTC day, keyed on the run's data interval. `load` deletes and inserts the day in one transaction in the `candles` and `features` tables; `features` is keyed by coin, strategy, `feature_version`, and decision time. A clean clone retrieves the data with `make data-pull`; this was checked on 2026-12-12. In Stage 4, the ML and LLM services, MLflow, Prometheus, the Pushgateway, Grafana, and the drift CronJob run in Minikube; LLM inference stays on Groq outside it, and the stores stay in Compose.
 
-`Notifier.send(Notification)` will send typed data through `NtfyNotifier`. `config.py` loads `config.yaml` and `.env` into typed fields; future credentials use `SecretStr`. In Stage 2, `.env` holds only the MinIO keys that Compose and DVC read. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes uses ConfigMap/Secret. Keep prompts in Git and log their hashes.
+`config.py` loads `config.yaml` and `.env` into typed fields; future credentials use `SecretStr`. In Stage 2, `.env` holds only the MinIO keys that Compose and DVC read. Environment variables override `.env`, which overrides YAML. Keep `CSS_` and `__` nesting for overrides. Commit `config.yaml` and safe `.env.example`; never commit `.env`. Kubernetes mounts `config.yaml` from a ConfigMap and reads the keys from a Secret that `make deploy` creates from `.env`; only service addresses differ, as `CSS_` variables in the Deployments. Keep prompts in Git and log their hashes.
 
 ## 6.3 Performance
 
@@ -334,7 +346,9 @@ Daily batches make data easy to check and repeat; a batch for three coins takes 
 
 The LLM runs on the Groq API rather than locally. An API needs no GPU and gives a fast hosted model, but costs money per token, sends the prompt and news to a third party, and can change the model behind a name. Self-hosting with vLLM on the owner's RTX 5050 (8 GB) would keep data local and cost only electricity, but limits the model to about 1–3 billion parameters with 4-bit quantization and needs GPU setup. The corpus is public news, so privacy does not decide it. Measured on 100 decision calls per run: p50 0.29–0.37 s and p95 0.53–0.84 s for top-k 0 to 5, well inside the minute between worker decisions.
 
-Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Check section 4 speed targets in Stage 4. Keep the last processed candle in memory; a restart can revisit it.
+Start with at most 3 workers and 12 LLM decisions/hour. Six calls per decision gives up to 72 LLM requests/hour. Use attended experiments within the provider budget. Keep the last processed candle in memory; a restart can revisit it.
+
+Measured in Minikube on 2026-12-16 (section 7.3): the ML service answers `/predict` in p50 18 ms and p95 31 ms over two replayed days, far inside the 500 ms budget; the LLM service answers `/decide`, retrieval and the Groq call included, in p50 0.96 s and p95 1.34 s over 12 calls, inside the 60 s budget. `make up` brings the whole system up from an empty cluster in 326 s.
 
 ## 6.4 Security
 
@@ -352,21 +366,21 @@ Keep research data/models for the course plus 90 days. Keep request logs, traces
 
 ## 6.6 Monitoring and alarms
 
-Log request time, input features, prediction, status, latency, and model/feature versions. Prometheus reads API `/metrics`. An hourly Evidently job compares training data with the last complete 24-hour serving window. Check drift before labels arrive; check quality only after labels are ready.
+The ML service logs every request to the warehouse table `predictions`: service time `received_at`, candle `decision_time`, symbol, strategy, feature version, the nine features, the prediction, and the model version. Both services expose `/metrics` (request counts by outcome, latency histograms, LLM tokens, lost log rows), which Prometheus scrapes every 15 seconds.
 
-| Alert | Starting threshold |
-| --- | --- |
-| Input drift | At least 30% of numeric features have KS distance above 0.2 |
-| Prediction drift | Class-frequency total variation above 0.2; at least 100 predictions |
-| Quality drop | Macro-F1 falls by over 0.10 from validation; at least 100 mature labels |
-| Service | Over 5% errors or ML p95 over 500 ms in 5 minutes; at least 20 requests |
-| Freshness | Candles over 2 minutes late, RSS over 30 minutes late, or monitoring over 2 hours late |
+The Kubernetes CronJob `drift-monitor` runs every 5 minutes. It takes the requests received in the last 10 minutes, splits them by model version, and compares each part with that version's reference: 5,000 rows of its own training split, rebuilt from the DVC data version on its run, with its own predictions. Evidently's `DataDriftPreset` scores each feature (normed Wasserstein distance, because the reference has more than 1,000 rows), the share of drifted features, and the prediction drift (Jensen-Shannon distance); macro-F1 is added once 100 labels in the window have matured. The job pushes these, the row counts, and its last-success time to the Pushgateway, replacing its group so versions that left the window disappear. Grafana shows them next to the service metrics on the `Cryptosignal services and drift` dashboard. The [monitor README](../src/cryptosignal/monitor/README.md) lists every metric.
 
-These limits are assumptions. Test normal data and a known shift in Stage 4. Replay requests if traffic is low. An empty window is a failure.
+Grafana-managed rules evaluate every minute, and Grafana's built-in Alertmanager emails the owner (`ALERT_EMAIL`, SMTP settings in `.env`):
 
-Push scores, row count, and last-success time to Pushgateway. Reuse groups and remove old metrics. Grafana shows service/drift metrics over two windows. Save Evidently HTML/JSON reports and Phoenix LLM/tool traces.
+| Alert | Rule | Why |
+| --- | --- | --- |
+| Input drift on `relative_volume` | Drift score above 0.2 for any served model version | See the threshold paragraph below; also triggers the rollback webhook |
+| Drift job stopped reporting | Last success older than 900 s for 5 minutes | Three missed runs; alerts on the data, not on the job status |
+| No served requests | Zero rows in the window for 1 hour | An empty window means the services wrote nowhere |
 
-Send alerts through `Notifier` to ntfy: issue, window, versions, report link. Keep the browser subscribed and show a received alert in Stage 4. Log delivery failures. Worker crashes stay log-only.
+The threshold is set on `relative_volume` because its consumer is the trading worker, and a broken volume feed (a unit change, duplicated candles) shows up there while the model keeps answering. The other features cannot carry a fixed threshold: one replayed day is one market regime, and against an 18-month reference their scores on six unchanged days ranged from 0.09 to 0.72, so Evidently's default 0.1, or any share-of-columns rule, would fire every day (the drifted share was 0.78 to 1.0 on every clean day). `relative_volume` is volume divided by its own recent average, so regimes barely move it: 0.04 to 0.19 on the same six days. Doubling it in 30% of the rows raised it to 0.20 to 0.26 on all six days, while a 1.5× shift reached only 0.11 to 0.22 and would be missed on five of six. A threshold of 0.2 gave no false alarm on the six clean days but leaves a margin of only 0.01 above the worst clean day (2026-10-30), so a busier day may fire one; a false alarm costs the owner ten minutes of checking, while a missed feed error means every signal for every coin is computed from wrong inputs until someone notices. Six days is a small sample; the rate will be revisited after more ETL days.
+
+Service errors and latency are on the dashboard; they get alert rules when the workers send live traffic. Evidently HTML reports are not stored yet.
 
 ## 6.7 Cost
 
@@ -393,7 +407,9 @@ Budget USD 950–1,100/month, including a small reserve. LLM fees, tax, support,
 
 LLM cost is measured per evaluation run from the tokens Groq reports, at USD 0.17 per million input and USD 0.36 per million output tokens for `openai/gpt-oss-20b`; reasoning tokens are billed as output. Measured: USD 0.0203 per 100-item run without retrieval and USD 0.0254 at top-k 3, which is about USD 0.00013 per call or USD 0.00025 per news item with its judge call. Embeddings run on the local CPU.
 
-MLflow, Phoenix, Pushgateway, ntfy, and apps share these nodes. MWAA has its own database; RDS serves other data. Unused managed alternatives cost zero in this estimate. Local API/LLM fees still apply.
+Serving in Stage 4 runs locally on the owner's laptop: Minikube gets 6 GiB and 4 CPUs inside a 16 GiB Docker Desktop VM, next to Compose (PostgreSQL, MinIO, MLflow, Airflow). Measured pod memory: MLflow 1.6 GiB, LLM service 396 MiB, Grafana 398 MiB, ML service 211 MiB, Prometheus 62 MiB, Pushgateway 19 MiB. The LLM model is not in the cluster: each `/decide` call is one Groq call at about USD 0.00013, about USD 0.03 per 288 decisions, the size of one replayed day. The laptop gives priority to the cluster; a 4 GiB node with an in-cluster image build ran out of memory, which is why images are built by the host Docker.
+
+MLflow, Phoenix, Pushgateway, Grafana, and apps share these nodes. MWAA has its own database; RDS serves other data. Unused managed alternatives cost zero in this estimate. Local API/LLM fees still apply.
 
 Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.amazon.com/eks/pricing/), [EC2 Ireland Linux rates](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/EU%20(Ireland)/Linux/index.json), [EBS](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ebs.json), [RDS Ireland](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-1/index.json), [MWAA](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/mwaa/USD/current/mwaa.json), [S3](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/s3/USD/current/s3-standard.json), [Managed Grafana](https://aws.amazon.com/grafana/pricing/), [Managed Prometheus](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/prometheus/USD/current/prometheus.json), [NAT](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/natgateway.json), [load balancing](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/elb/USD/current/elb.json), and [IPv4](https://aws.amazon.com/vpc/pricing/). Round-off and rate changes can alter the total.
 
@@ -410,7 +426,7 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 | MLflow / owner | `models:/signal-classifier@champion` -> fitted pipeline; version tags `git_commit` and `dvc_data_hash`; model metadata holds feature version, columns, timeframe, lookback, and label settings |
 | Workers / ML API | Versioned features -> probabilities, class, model version |
 | News strategy / LLM | Coin and context -> LONG/SHORT/NONE with sources; no direct exchange tool |
-| Monitoring / owner | Typed alert -> ntfy -> received browser notification |
+| Monitoring / owner | Grafana alert -> email to `ALERT_EMAIL`; drift alert also -> ML service rollback webhook |
 
 ## 6.9 Risks and uncertainties
 
@@ -424,11 +440,16 @@ Rates were checked on 2026-11-30 against official sources: [EKS](https://aws.ama
 | Old conditional order changes a position | Keep MVP strategies market-only; decide a policy before enabling conditional strategies |
 | Restart, duplicate launcher, manual trades | One worker per pair; document memory-only checkpoint limits |
 | Unknown order result | One SDK attempt; stop worker, log IDs, check exchange before restart |
-| Old/empty monitoring data | Check row count and last-success time |
+| Old/empty monitoring data | Alerts on last-success time and on an empty window |
+| One-day windows drift by regime alone | Alert only on `relative_volume`; show the other scores; revisit the threshold with more days |
+| Evidently 0.7.23 breaks with pandas 3 | A one-line compatibility shim with a link to the upstream issue; a test runs the report |
+| The node runs out of memory | Build images on the host; resource requests and limits on every pod; 6 GiB node |
+| Cluster reaches PostgreSQL with trust auth | Only through Minikube's Docker network; a shared host needs passwords |
+| A rollback hides a data problem | Rollback happens once per version and the email still goes to the owner |
 | LLM errors or hostile text | Typed output, source links, tool/time limits, NONE fallback |
 | Missing news history or usage rights | Version collected text; use a suitable historical corpus if needed |
-| Missing images or limited resources | Pin versions and verify clean setup in later stages |
-| Unmeasured targets/prices | Measure in Stage 4; refresh AWS prices before use |
+| Missing images or limited resources | Pinned image versions; `make up` checks the prerequisites and names the command that provides each |
+| Targets measured on one laptop | Section 7.3 numbers are for this machine; refresh AWS prices before use |
 | Custom topic not approved | Get instructor approval before submission |
 
 ## 7.1 Alternatives
@@ -471,11 +492,29 @@ Top-k 3 gives the best macro-F1, trade score, and judge score and is the configu
 
 ## 7.3 Performance benchmarks
 
-Stage 4 will add measured latency, resources, startup time, drift replay, and a received alert. Current numbers are targets only.
+Measured on 2026-12-16 on the owner's laptop (Minikube 1.33.1, Kubernetes 1.30.0, 6 GiB, 4 CPUs).
+
+| Measure | Result |
+| --- | --- |
+| `make up` from an empty cluster, images cached | 326 s to all pods ready and a smoke answer |
+| ML `/predict` latency over two replayed days | p50 18 ms, p95 31 ms |
+| LLM `/decide` latency over 12 calls, retrieval and Groq included | p50 0.96 s, p95 1.34 s |
+| Missing alias (`CSS_SERVE__MODEL_ALIAS=missing`) | New pod stays `0/1`, `/health/ready` returns 503 with the registry error; the old pod keeps serving |
+| `make promote VERSION=3` | 17 s; same image `cryptosignal-ml:c7eccad-dirty`, `/health/ready` reports version 3 |
+
+Drift replay of 2026-12-10 (288 rows each), scored by the 5-minute job on its 10-minute window:
+
+| Job run (UTC) | Window content | `relative_volume` score |
+| --- | --- | --- |
+| 03:05 | Unchanged day | 0.076 |
+| 03:10 | Unchanged and shifted rows | 0.194 |
+| 03:15 | `relative_volume` × 2 in 30% of rows | 0.241, alert fired |
+
+Grafana sent the alert email through Gmail SMTP, and it arrived in the owner's inbox. A second shifted replay, served by version 3 after `make promote VERSION=3`, fired the alert again; the webhook was delivered twice, moved `champion` from 3 back to 2 once, and tagged version 3 `rolled_back_by=drift alert`.
 
 ## 7.4 Milestones
 
 - [x] Stage 2: data checks, DVC storage, the daily Airflow pipeline, features/labels, baselines, and MLflow registration with reproduction. Demo execution is a separate optional slice.
 - [x] Stage 3: build the news RAG; test 30 questions and three retrieval settings; record prompts, latency, tokens, and cost.
-- [ ] Stage 4: deploy services and tracking on Minikube; load by alias; show metrics, drift, and a received alert.
+- [x] Stage 4: deploy services and tracking on Minikube; load by alias; show metrics, drift, and a received alert.
 - [ ] Stage 5: test the agent with both tools, traces, refusal, budget limits, and two evaluation runs.

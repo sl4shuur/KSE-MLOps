@@ -13,3 +13,9 @@ Clients set `MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD=false`; the Makefile exports
 
 > [!NOTE]
 > `make infra-down` keeps the volumes. `docker compose down -v` deletes the local databases and object store.
+
+## Minikube (Lab 4)
+
+`k8s/` holds the cluster manifests, applied by `make deploy` through Kustomize: the namespace, Services without selectors for the compose PostgreSQL and MinIO, MLflow, the ML and LLM services, and monitoring (Pushgateway, Prometheus, Grafana, and the `drift-monitor` CronJob). `k8s/monitoring/` holds the Prometheus scrape config and the Grafana data source, dashboard, and alert provisioning. `serve/` and `news/` are the service Dockerfiles.
+
+`compose.minikube.yaml` attaches PostgreSQL and MinIO to Minikube's Docker network. Docker Desktop runs containers in a VM, so a host port on the Minikube gateway does not reach the pods; `make deploy` writes the containers' addresses on that network into the EndpointSlices.

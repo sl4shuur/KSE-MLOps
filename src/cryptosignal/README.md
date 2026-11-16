@@ -9,6 +9,8 @@ Shared files stay at the top: `config.py` (typed settings), `cli_common.py` (Ric
 | [`etl/`](etl/README.md) | Daily Airflow ETL steps and the PostgreSQL warehouse tables | `dags/market_data.py` |
 | [`train/`](train/README.md) | Model comparison, MLflow tracking, registration, and reproduction | `crypto-train` |
 | [`news/`](news/README.md) | News sources, pgvector retrieval, the LLM strategy, and its evaluation | `crypto-news` |
+| [`serve/`](serve/README.md) | The ML and LLM services on Minikube, the request log, and alias moves | `crypto-serve` |
+| [`monitor/`](monitor/README.md) | The drift reference and the scheduled drift job | `crypto-monitor` |
 
 ## Logging
 

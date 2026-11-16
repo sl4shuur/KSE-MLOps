@@ -30,7 +30,38 @@ Set a local MinIO password in `.env` before `make infra-up`.
 | Reproduce a run | `make reproduce RUN=<run_id>` | [train](src/cryptosignal/train/README.md) |
 | Rebuild the news index | `make news-index` | [news](src/cryptosignal/news/README.md) |
 | Evaluate the LLM strategy | `make news-eval TOP_K=3` | [news](src/cryptosignal/news/README.md) |
+| Bring the cluster up | `make up` | [serve](src/cryptosignal/serve/README.md) |
+| Replay a day, optionally shifted | `make replay DAY=2026-12-10 SHIFT=relative_volume` | [serve](src/cryptosignal/serve/README.md) |
+| Serve another model version | `make promote VERSION=3` | [serve](src/cryptosignal/serve/README.md) |
+| Drift reference of a version | `make reference VERSION=3` | [monitor](src/cryptosignal/monitor/README.md) |
 | Lint and test | `make lint` and `uv run --locked --group test python -m pytest -q` | Pre-commit and CI run `make lint` |
+
+## Cluster
+
+`make up` needs Minikube 1.33.1 and kubectl 1.30, and the stores from the quick start filled (`make train ALIAS=champion`, `make news-index`, and one `make etl-run`); it names whatever is missing. From an empty cluster with cached images it took 326 s to this state:
+
+```text
+$ kubectl --namespace cryptosignal get pods,svc
+NAME                                READY   STATUS      RESTARTS   AGE
+pod/grafana-6c96c45f8f-pmkvp        1/1     Running     0          6m41s
+pod/ml-service-55f767b66-vhjh2      1/1     Running     0          8m7s
+pod/mlflow-7568fdb6fc-k6q2n         1/1     Running     0          29m
+pod/news-service-6b86fbcb9f-w8zcl   1/1     Running     0          29m
+pod/prometheus-7d7964497b-7tt5d     1/1     Running     0          29m
+pod/pushgateway-6cff6d6df9-wpxfj    1/1     Running     0          29m
+
+NAME                   TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)    AGE
+service/grafana        ClusterIP   10.108.187.186   <none>        3000/TCP   29m
+service/minio          ClusterIP   10.102.241.125   <none>        9000/TCP   29m
+service/ml-service     ClusterIP   10.103.232.64    <none>        80/TCP     29m
+service/mlflow         ClusterIP   10.102.44.7      <none>        5000/TCP   29m
+service/news-service   ClusterIP   10.103.26.46     <none>        80/TCP     29m
+service/postgres       ClusterIP   10.108.137.107   <none>        5432/TCP   29m
+service/prometheus     ClusterIP   10.102.214.145   <none>        9090/TCP   29m
+service/pushgateway    ClusterIP   10.105.68.99     <none>        9091/TCP   29m
+```
+
+The drift CronJob `drift-monitor` runs every 5 minutes. Open Grafana with `kubectl --namespace cryptosignal port-forward svc/grafana 3000:3000` and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. Design section 7.3 has the measured latency, the missing-model test, the alias promotion, the drift replay, and the alert.
 
 ## Configuration
 
@@ -45,7 +76,7 @@ uv run src/cryptosignal/config.py
 | Property | Evidence a reviewer checks | Added in | Status |
 | --- | --- | --- | --- |
 | Repository reproducible from a clean clone | `make setup` and `make lint` succeed on a fresh clone; CI is green | Stage 1 | Setup and lint pass in a fresh source copy; remote CI is pending |
-| Design document exists and is current | [docs/design.md](docs/design.md) follows the template | Stage 1 | Updated for Stage 2 |
+| Design document exists and is current | [docs/design.md](docs/design.md) follows the template | Stage 1 | Updated for Stage 4 |
 | Data versioned | `make data-pull` retrieves `data/raw` on a clean clone ([ingest](src/cryptosignal/ingest/README.md#versioning-with-dvc)) | Stage 2 | Done |
 | Pipeline idempotent | Two runs of 2026-10-30 give 864 candles and 576 feature rows each ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
 | Quality gate present | `BREAK=true` fails `quality_check` ([etl](src/cryptosignal/etl/README.md#evidence)) | Stage 2 | Done |
@@ -54,3 +85,8 @@ uv run src/cryptosignal/config.py
 | LLM component evaluated | 100 labeled news items and 42 retrieval questions; top-k 0/1/3/5 runs with hit rate, MRR, macro-F1, and judge score, one trace per case ([news](src/cryptosignal/news/README.md#results)) | Stage 3 | Done |
 | Prompts versioned | `prompts/*.md` SHA-256 on every LLM run ([news](src/cryptosignal/news/README.md)) | Stage 3 | Done |
 | Cost and latency recorded | Tokens, USD cost, p50 and p95 per run; USD 0.025 and p95 0.84 s at top-k 3 ([news](src/cryptosignal/news/README.md#results)) | Stage 3 | Done |
+| Services containerized | `make images` builds `cryptosignal-ml` and `cryptosignal-news` from the repository, tagged with the commit ([serve](src/cryptosignal/serve/README.md)) | Stage 4 | Done |
+| Services deployed with health contracts | Both ready on Minikube; with `CSS_SERVE__MODEL_ALIAS=missing` the pod stays `0/1` and `/health/ready` returns 503 ([design 7.3](docs/design.md#73-performance-benchmarks)) | Stage 4 | Done |
+| Monitoring scheduled | `drift-monitor` CronJob every 5 minutes, Pushgateway, Prometheus, Grafana dashboard ([monitor](src/cryptosignal/monitor/README.md)) | Stage 4 | Done; dashboard shown at the defense |
+| Drift signal reaches a human | `relative_volume` × 2 in 30% of rows scored 0.241 > 0.2 and the Grafana alert email reached the owner's inbox ([design 6.6](docs/design.md#66-monitoring-and-alarms)) | Stage 4 | Done |
+| One command brings the system up | `make up`: 326 s from an empty cluster to all pods ready and a smoke answer | Stage 4 | Done |
