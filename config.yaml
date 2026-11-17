@@ -72,6 +72,7 @@ serve:
 monitor:
   window_minutes: 10
   reference_rows: 5000
+  min_rows: 100
   min_labels: 100
   pushgateway_url: http://127.0.0.1:9091
   experiment: drift-monitoring

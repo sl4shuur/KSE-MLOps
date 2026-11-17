@@ -187,6 +187,8 @@ class ServeConfig(ConfigModel):
 class MonitorConfig(ConfigModel):
     window_minutes: int = Field(ge=1)
     reference_rows: int = Field(ge=1)
+    # Drift is scored only on windows with this many rows; a one-row window scored 1.57.
+    min_rows: int = Field(ge=1)
     # Macro-F1 needs this many matured labels in the window.
     min_labels: int = Field(ge=1)
     pushgateway_url: str

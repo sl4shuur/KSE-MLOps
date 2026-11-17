@@ -1,6 +1,6 @@
 # Drift monitoring
 
-A Kubernetes CronJob runs `crypto-monitor drift` every 5 minutes. It compares the requests the ML service received in the last `monitor.window_minutes` (10) with the training reference of the same model version, pushes the results to the Pushgateway, and Prometheus and Grafana take it from there.
+A Kubernetes CronJob runs `crypto-monitor drift` every 5 minutes. It compares the requests the ML service received in the last `monitor.window_minutes` (10) with the training reference of the same model version, skips versions with fewer than `monitor.min_rows` (100) rows, pushes the results to the Pushgateway, and Prometheus and Grafana take it from there.
 
 | File | Contents |
 | --- | --- |

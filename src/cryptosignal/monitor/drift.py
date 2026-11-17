@@ -223,6 +223,11 @@ def run_drift(config: Config, now: datetime | None = None) -> list[WindowDrift]:
     current = current.loc[current["feature_version"].eq(FEATURE_VERSION)]
     windows, missing = [], []
     for version, rows in current.groupby("model_version"):
+        if len(rows) < config.monitor.min_rows:
+            logger.warning(
+                f"Version {version}: {len(rows)} rows, below {config.monitor.min_rows}; not scored"
+            )
+            continue
         reference = read_reference(url, str(version))
         if reference.empty:
             logger.warning(f"No reference for model version {version}; run `make reference`")
