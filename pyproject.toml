@@ -21,6 +21,7 @@ crypto-train = "cryptosignal.train.cli:train"
 crypto-news = "cryptosignal.news.cli:news"
 crypto-monitor = "cryptosignal.monitor.cli:monitor"
 crypto-serve = "cryptosignal.serve.cli:serve"
+crypto-agent = "cryptosignal.agent.cli:agent"
 
 [build-system]
 requires = ["hatchling"]

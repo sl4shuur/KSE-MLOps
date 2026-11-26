@@ -1,4 +1,4 @@
-.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce news-collect news-index news-eval up down cluster images deploy smoke reference replay promote
+.PHONY: setup lint infra-up infra-down data-version data-push data-pull etl-run train reproduce news-collect news-index news-eval agent-ask agent-eval up down cluster images deploy smoke reference replay promote
 
 export MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD := false
 # MLflow 3.16 prints an AI-assistant hint on import
@@ -56,6 +56,15 @@ news-index:
 
 news-eval:
 	$(NEWS) evaluate $(if $(TOP_K),--top-k $(TOP_K))
+
+# Lab 5 agent; the ML service must be reachable at agent.predict_url, see the agent README.
+AGENT := uv run --env-file .env --locked --group data --group train --group rag --group serve --group monitor crypto-agent
+
+agent-ask:
+	$(AGENT) ask "$(Q)" $(if $(AS_OF),--as-of $(AS_OF)) $(if $(UNAVAILABLE),--unavailable $(UNAVAILABLE)) $(if $(MAX_TOOL_CALLS),--max-tool-calls $(MAX_TOOL_CALLS))
+
+agent-eval:
+	$(AGENT) eval $(if $(TEMPERATURE),--temperature $(TEMPERATURE))
 
 # Lab 4 cluster: compose stores on Minikube's Docker network, services and MLflow in Minikube.
 NAMESPACE := cryptosignal
