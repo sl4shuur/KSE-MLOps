@@ -195,6 +195,25 @@ class MonitorConfig(ConfigModel):
     experiment: str
 
 
+class AgentTool(StrEnum):
+    RETRIEVE = "retrieve"
+    PREDICT = "predict"
+
+
+class AgentConfig(ConfigModel):
+    # Tool allowlist; `finish`, which ends a run, is always offered.
+    tools: list[AgentTool]
+    # Per-run budget; design 5.3 explains the numbers.
+    max_model_calls: int = Field(ge=1)
+    max_tool_calls: int = Field(ge=0)
+    max_seconds: float = Field(gt=0)
+    # The ML service as seen from the laptop, through `kubectl port-forward`.
+    predict_url: str
+    prompt: ProjectPath
+    tasks: ProjectPath
+    experiment: str
+
+
 class Config(BaseSettings):
     # Source priority: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/#customise-settings-sources
     model_config = SettingsConfigDict(
@@ -218,6 +237,7 @@ class Config(BaseSettings):
     llm: LlmConfig
     serve: ServeConfig
     monitor: MonitorConfig
+    agent: AgentConfig
 
     @classmethod
     def settings_customise_sources(

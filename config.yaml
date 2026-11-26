@@ -76,3 +76,14 @@ monitor:
   min_labels: 100
   pushgateway_url: http://127.0.0.1:9091
   experiment: drift-monitoring
+
+# Lab 5 agent over the news retriever and the ML service.
+agent:
+  tools: [retrieve, predict]
+  max_model_calls: 6
+  max_tool_calls: 6
+  max_seconds: 60
+  predict_url: http://127.0.0.1:8000
+  prompt: prompts/agent.md
+  tasks: data/agent/tasks.jsonl
+  experiment: agent

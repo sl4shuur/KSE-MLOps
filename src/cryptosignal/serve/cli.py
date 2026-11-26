@@ -89,9 +89,11 @@ def shift_feature(
     ]
 
 
-def post_prediction(url: str, request: PredictRequest) -> dict:
+def post_prediction(
+    url: str, request: PredictRequest, timeout: float = REQUEST_TIMEOUT_SECONDS
+) -> dict:
     response = requests.post(
-        f"{url}/predict", json=request.model_dump(mode="json"), timeout=REQUEST_TIMEOUT_SECONDS
+        f"{url}/predict", json=request.model_dump(mode="json"), timeout=timeout
     )
     if not response.ok:
         raise click.ClickException(f"{response.status_code}: {response.text}")
