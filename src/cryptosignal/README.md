@@ -11,6 +11,7 @@ Shared files stay at the top: `config.py` (typed settings), `cli_common.py` (Ric
 | [`news/`](news/README.md) | News sources, pgvector retrieval, the LLM strategy, and its evaluation | `crypto-news` |
 | [`serve/`](serve/README.md) | The ML and LLM services on Minikube, the request log, and alias moves | `crypto-serve` |
 | [`monitor/`](monitor/README.md) | The drift reference and the scheduled drift job | `crypto-monitor` |
+| [`agent/`](agent/README.md) | The bounded agent over the news retriever and the ML service, and its evaluation | `crypto-agent` |
 
 ## Logging
 
