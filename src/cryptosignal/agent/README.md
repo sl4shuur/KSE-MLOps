@@ -79,10 +79,10 @@ Results, measured 2026-12-16 against `signal-classifier` version 2 (`served_mode
 
 | Run | Temperature | Pass rate | Mean model calls | Mean tool calls | Mean tokens | Mean cost, USD | Mean time, s | MLflow run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 0 | 11/12 (0.917) | 2.25 | 1.17 | 1,519 | 0.000278 | 0.72 | `51960e91fb5b4fae82c51474d5b01720` |
-| 2 | 0 | 11/12 (0.917) | 2.25 | 1.17 | 1,520 | 0.000278 | 0.87 | `632339d76fbe4e188b58572588d952df` |
-| 3 | 1.0 | 10/12 (0.833) | 2.50 | 1.17 | 1,554 | 0.000288 | 1.25 | `27025576628b4f7ea36041e5f96ab73f` |
+| 1 | 0 | 9/12 (0.750) | 2.25 | 1.17 | 1,527 | 0.000279 | 1.28 | `36a5cbc37e4a4a14b8d243e7ce5254f3` |
+| 2 | 0 | 10/12 (0.833) | 2.17 | 1.08 | 1,445 | 0.000264 | 0.95 | `6c854293893a46ab994747849cb5274d` |
+| 3 | 1.0 | 10/12 (0.833) | 2.92 | 1.42 | 1,757 | 0.000320 | 1.78 | `d610adf6916548e18abce998e1e738c4` |
 
-Design section 7.2 explains the difference between the runs. The budget demonstration is trace `tr-7317795b7f11c6be4d5a6ae4ec5412f6`: limit 1 tool call, `predict` unavailable, stop reason `budget_tool_calls` after 2 model calls, USD 0.00020.
+Design section 7.2 explains the difference between the runs. The budget demonstration is trace `tr-3e61c2e8b7ae5a876ee91e4755ee84a4`: limit 1 tool call, `predict` unavailable, stop reason `budget_tool_calls` after 2 model calls, USD 0.00021.
 
 Cost uses Groq's full input price, USD 0.17 per million tokens, also for the input tokens Groq served from its cache at USD 0.09, so it is an upper bound.
